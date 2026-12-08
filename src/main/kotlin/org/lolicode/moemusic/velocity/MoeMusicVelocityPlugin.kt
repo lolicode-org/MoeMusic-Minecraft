@@ -203,7 +203,7 @@ class MoeMusicVelocityPlugin @Inject constructor(
     }
 
     companion object {
-        const val VERSION: String = "1.5.0"
+        const val VERSION: String = "1.6.0"
 
         internal lateinit var instance: MoeMusicVelocityPlugin
             private set
