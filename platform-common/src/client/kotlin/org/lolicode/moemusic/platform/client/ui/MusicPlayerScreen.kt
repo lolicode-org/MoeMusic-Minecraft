@@ -484,12 +484,11 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
 
     private fun maybeLoadMoreSearchResults() {
         if (!canLoadMoreSearchResults()) return
+        if (selectionSessionId == null && consecutiveRemoteEmptyFilterRefills > MAX_REMOTE_EMPTY_FILTER_REFILLS) {
+            return
+        }
         if (searchResults.isEmpty()) {
             if (rawSearchResults.isNotEmpty() && searchHasMore) {
-                if (selectionSessionId == null) {
-                    if (consecutiveRemoteEmptyFilterRefills >= MAX_REMOTE_EMPTY_FILTER_REFILLS) return
-                    consecutiveRemoteEmptyFilterRefills += 1
-                }
                 requestMoreSearchResults()
             }
             return
@@ -856,10 +855,10 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         }
     }
 
-    private fun applyClientSearchFilter() {
+    private fun applyClientSearchFilter(allowAutoRefill: Boolean = true) {
         searchResults = applySearchFilter(rawSearchResults)
         searchScrollOffset = searchScrollOffset.coerceIn(0, maxLoadedSearchScrollOffset())
-        if (searchResults.isEmpty() && rawSearchResults.isNotEmpty() && searchHasMore) {
+        if (allowAutoRefill && searchResults.isEmpty() && rawSearchResults.isNotEmpty() && searchHasMore) {
             maybeLoadMoreSearchResults()
         }
     }
@@ -2827,6 +2826,10 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
                 searchTotal = effectiveTotal
                 searchHasMore = response.has_more
                 selectedSearchSourceId = searchResultSourceId
+                val previousVisibleCount = if (response.offset <= 0) 0 else searchResults.size
+                if (response.offset <= 0) {
+                    consecutiveRemoteEmptyFilterRefills = 0
+                }
                 rawSearchResults = when {
                     response.offset <= 0 -> pageTracks
                     response.offset <= rawSearchResults.size -> rawSearchResults.take(response.offset) + pageTracks
@@ -2835,9 +2838,12 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
                 if (effectiveTotal >= 0 && effectiveTotal < rawSearchResults.size) {
                     rawSearchResults = rawSearchResults.take(effectiveTotal)
                 }
-                applyClientSearchFilter()
-                if (searchResults.isNotEmpty()) {
+                applyClientSearchFilter(allowAutoRefill = false)
+                val addedVisibleRows = searchResults.size - previousVisibleCount
+                if (addedVisibleRows > 0) {
                     consecutiveRemoteEmptyFilterRefills = 0
+                } else if (selectionSessionId == null && pageTracks.isNotEmpty()) {
+                    consecutiveRemoteEmptyFilterRefills += 1
                 }
                 cacheSearchState()
                 if (!applyDeferredSearchAbsoluteOffsetIfNeeded()) {
@@ -2962,7 +2968,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
                 if (effectiveTotal >= 0 && effectiveTotal < rawSearchResults.size) {
                     rawSearchResults = rawSearchResults.take(effectiveTotal)
                 }
-                applyClientSearchFilter()
+                applyClientSearchFilter(allowAutoRefill = false)
                 if (searchResults.isNotEmpty()) {
                     consecutiveRemoteEmptyFilterRefills = 0
                 }
