@@ -149,6 +149,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
     private var pendingSearchRequestId: Long? = null
     private var pendingSelectionPageRequestId: Long? = null
     private var deferredSearchAbsoluteOffset: Int? = null
+    private var consecutiveRemoteEmptyFilterRefills = 0
 
     // -------------------------------------------------------------------------
     // Queue state
@@ -429,6 +430,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         searchSourceDropdownOpen = false
         searchError = null
         deferredSearchAbsoluteOffset = null
+        consecutiveRemoteEmptyFilterRefills = 0
         requestSearchPage(query = query, sourceId = sourceId, offset = 0)
     }
 
@@ -475,6 +477,10 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         if (!canLoadMoreSearchResults()) return
         if (searchResults.isEmpty()) {
             if (rawSearchResults.isNotEmpty() && searchHasMore) {
+                if (selectionSessionId == null) {
+                    if (consecutiveRemoteEmptyFilterRefills >= MAX_REMOTE_EMPTY_FILTER_REFILLS) return
+                    consecutiveRemoteEmptyFilterRefills += 1
+                }
                 requestMoreSearchResults()
             }
             return
@@ -534,6 +540,17 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
             return
         }
 
+        if (selectionSessionId == null) {
+            // Remote search pagination hits upstream source APIs: cap dragging past loaded items
+            // to at most one next-page fetch instead of chaining across dozens of remote pages.
+            deferredSearchAbsoluteOffset = null
+            searchScrollOffset = loadedMaxOffset
+            if (!searchLoading && canLoadMoreSearchResults()) {
+                requestMoreSearchResults()
+            }
+            return
+        }
+
         if (searchLoading) {
             deferredSearchAbsoluteOffset = clampedTarget
             return
@@ -551,7 +568,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
     private fun applyDeferredSearchAbsoluteOffsetIfNeeded(): Boolean {
         val deferredOffset = deferredSearchAbsoluteOffset ?: return false
         val loadedMaxOffset = maxLoadedSearchScrollOffset()
-        return if (deferredOffset <= loadedMaxOffset || !searchHasMore) {
+        return if (selectionSessionId == null || deferredOffset <= loadedMaxOffset || !searchHasMore) {
             searchScrollOffset = deferredOffset.coerceIn(0, loadedMaxOffset)
             deferredSearchAbsoluteOffset = null
             false
@@ -578,6 +595,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         pendingSearchRequestId = null
         pendingSelectionPageRequestId = null
         deferredSearchAbsoluteOffset = null
+        consecutiveRemoteEmptyFilterRefills = 0
         cacheSearchState()
     }
 
@@ -2729,6 +2747,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         }
         selectedSearchSourceId = sourceId
         deferredSearchAbsoluteOffset = null
+        consecutiveRemoteEmptyFilterRefills = 0
         requestSearchPage(
             query = searchQuery,
             sourceId = sourceId,
@@ -2788,10 +2807,15 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
                     rawSearchResults = rawSearchResults.take(effectiveTotal)
                 }
                 applyClientSearchFilter()
+                if (searchResults.isNotEmpty()) {
+                    consecutiveRemoteEmptyFilterRefills = 0
+                }
                 cacheSearchState()
                 if (!applyDeferredSearchAbsoluteOffsetIfNeeded()) {
                     searchScrollOffset = searchScrollOffset.coerceIn(0, maxLoadedSearchScrollOffset())
-                    maybeLoadMoreSearchResults()
+                    if (pageTracks.isNotEmpty()) {
+                        maybeLoadMoreSearchResults()
+                    }
                 }
             } else {
                 deferredSearchAbsoluteOffset = null
@@ -2910,10 +2934,15 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
                     rawSearchResults = rawSearchResults.take(effectiveTotal)
                 }
                 applyClientSearchFilter()
+                if (searchResults.isNotEmpty()) {
+                    consecutiveRemoteEmptyFilterRefills = 0
+                }
                 cacheSearchState()
                 if (!applyDeferredSearchAbsoluteOffsetIfNeeded()) {
                     searchScrollOffset = searchScrollOffset.coerceIn(0, maxLoadedSearchScrollOffset())
-                    maybeLoadMoreSearchResults()
+                    if (pageChoices.isNotEmpty()) {
+                        maybeLoadMoreSearchResults()
+                    }
                 }
             } else {
                 searchError = response.failure
@@ -3323,6 +3352,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         val TITLE: Component = McText.translatable("screen.moemusic.title")
         private const val SEARCH_PAGE_SIZE = 20
         private const val SEARCH_PREFETCH_THRESHOLD = 2
+        private const val MAX_REMOTE_EMPTY_FILTER_REFILLS = 2
         private const val QUEUE_PAGE_SIZE = 20
         private const val QUEUE_PREFETCH_THRESHOLD = 2
     }
