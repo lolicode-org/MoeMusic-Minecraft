@@ -6,6 +6,7 @@ import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.plugin.java.JavaPlugin
 import org.lolicode.moemusic.api.LocalizedText
+import org.lolicode.moemusic.api.isNullOrBlank
 import org.lolicode.moemusic.api.model.TrackAddResult
 import org.lolicode.moemusic.api.model.TrackInfo
 import org.lolicode.moemusic.api.model.artistDisplay
@@ -117,7 +118,7 @@ class MoeMusicPlugin : JavaPlugin(), Listener {
             val title = track.title.ifBlank { track.id.ifBlank { "queued track" } }
             instance.runOnServerThread {
                 SpigotUsers.allActive().forEach { user ->
-                    val message = if (reason == null) {
+                    val message = if (reason.isNullOrBlank()) {
                         LocalizedText.key("action.moemusic.playback.queue_track_skipped", title)
                     } else {
                         LocalizedText.key("action.moemusic.playback.queue_track_skipped_reason", title, reason)
@@ -131,7 +132,7 @@ class MoeMusicPlugin : JavaPlugin(), Listener {
             val title = track.title.ifBlank { track.id.ifBlank { "queued track" } }
             instance.runOnServerThread {
                 SpigotUsers.allActive().forEach { user ->
-                    val message = if (reason == null) {
+                    val message = if (reason.isNullOrBlank()) {
                         LocalizedText.key("action.moemusic.playback.queue_track_deferred", title)
                     } else {
                         LocalizedText.key("action.moemusic.playback.queue_track_deferred_reason", title, reason)
