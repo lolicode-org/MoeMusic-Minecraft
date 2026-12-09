@@ -10,6 +10,7 @@ import com.velocitypowered.api.plugin.Plugin
 import com.velocitypowered.api.plugin.annotation.DataDirectory
 import com.velocitypowered.api.proxy.ProxyServer
 import org.lolicode.moemusic.api.LocalizedText
+import org.lolicode.moemusic.api.isNullOrBlank
 import org.lolicode.moemusic.api.model.TrackAddResult
 import org.lolicode.moemusic.api.model.TrackInfo
 import org.lolicode.moemusic.api.model.artistDisplay
@@ -169,7 +170,7 @@ class MoeMusicVelocityPlugin @Inject constructor(
             val title = track.title.ifBlank { track.id.ifBlank { "queued track" } }
             instance.runOnProxyThread {
                 VelocityUsers.allActive().forEach { user ->
-                    val message = if (reason == null) {
+                    val message = if (reason.isNullOrBlank()) {
                         LocalizedText.key("action.moemusic.playback.queue_track_skipped", title)
                     } else {
                         LocalizedText.key("action.moemusic.playback.queue_track_skipped_reason", title, reason)
@@ -183,7 +184,7 @@ class MoeMusicVelocityPlugin @Inject constructor(
             val title = track.title.ifBlank { track.id.ifBlank { "queued track" } }
             instance.runOnProxyThread {
                 VelocityUsers.allActive().forEach { user ->
-                    val message = if (reason == null) {
+                    val message = if (reason.isNullOrBlank()) {
                         LocalizedText.key("action.moemusic.playback.queue_track_deferred", title)
                     } else {
                         LocalizedText.key("action.moemusic.playback.queue_track_deferred_reason", title, reason)
