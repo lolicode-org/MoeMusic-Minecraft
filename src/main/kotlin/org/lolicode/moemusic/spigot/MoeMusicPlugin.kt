@@ -127,6 +127,20 @@ class MoeMusicPlugin : JavaPlugin(), Listener {
             }
         }
 
+        override fun onUserQueueTrackDeferred(track: TrackInfo, reason: LocalizedText?) {
+            val title = track.title.ifBlank { track.id.ifBlank { "queued track" } }
+            instance.runOnServerThread {
+                SpigotUsers.allActive().forEach { user ->
+                    val message = if (reason == null) {
+                        LocalizedText.key("action.moemusic.playback.queue_track_deferred", title)
+                    } else {
+                        LocalizedText.key("action.moemusic.playback.queue_track_deferred_reason", title, reason)
+                    }
+                    user.player()?.let { Chat.neutral(it, message) }
+                }
+            }
+        }
+
         override fun onTrackSubmitted(track: TrackInfo, result: TrackAddResult) {
             val title = track.title.ifBlank { track.id.ifBlank { "queued track" } }
             val submitter = track.submittedByUserName?.takeIf(String::isNotBlank) ?: "Server"

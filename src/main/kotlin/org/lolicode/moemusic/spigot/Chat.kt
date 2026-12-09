@@ -30,6 +30,10 @@ object Chat {
         message(sender, SpigotChatFormatting.prefixed(locale(sender), text, SpigotChatFormatting.Tone.FAILURE))
     }
 
+    fun neutral(sender: CommandSender, text: LocalizedText) {
+        message(sender, SpigotChatFormatting.prefixed(locale(sender), text, SpigotChatFormatting.Tone.NEUTRAL))
+    }
+
     fun plain(sender: CommandSender, text: String) {
         message(sender, "§7[MoeMusic] §f$text")
     }
