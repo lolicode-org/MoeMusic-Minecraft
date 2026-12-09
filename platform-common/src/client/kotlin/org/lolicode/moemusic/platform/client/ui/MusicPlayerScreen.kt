@@ -133,15 +133,12 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         pageSize = SEARCH_PAGE_SIZE,
         prefetchThreshold = SEARCH_PREFETCH_THRESHOLD,
     )
-    private val rawSearchResults: List<SelectionEntry> get() = searchPanel.rawEntries
     private val searchResults: List<SelectionEntry> get() = searchPanel.visibleEntries
     private val searchScrollOffset: Int get() = searchPanel.scrollOffset
     private val searchLoading: Boolean get() = searchPanel.loading
     private val searchQuery: String get() = searchPanel.query
-    private val searchTotal: Int get() = searchPanel.total
     private val searchHasMore: Boolean get() = searchPanel.hasMore
     private val searchResultSourceId: String get() = searchPanel.resultSourceId
-    private val selectionSessionId: String? get() = searchPanel.selectionSessionId
     private var searchError: String? = null
     private var searchActionError: String? = null
     private var searchActionSuccess: String? = null
@@ -381,11 +378,6 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
 
     private fun effectiveSearchTotalCount(): Int = searchPanel.effectiveTotalCount()
 
-    private fun maxLoadedSearchScrollOffset(): Int = searchPanel.maxLoadedScrollOffset(visibleSearchRows())
-
-    private fun maxSearchAbsoluteOffset(totalCount: Int = effectiveSearchTotalCount()): Int =
-        searchPanel.maxAbsoluteScrollOffset(visibleSearchRows(), totalCount)
-
     private fun currentSearchAbsoluteOffset(): Int = searchPanel.currentAbsoluteScrollOffset(visibleSearchRows())
 
     private fun dispatchSearchCommand(command: SearchPageCommand?) {
@@ -426,6 +418,12 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
     }
 
     private fun submitSearch(query: String) {
+        if (!canSearch()) {
+            searchError = tr("error.moemusic.permission.search")
+            searchActionError = null
+            searchActionSuccess = null
+            return
+        }
         val sourceId = currentSelectedSearchSourceId()
         if (sourceId.isNullOrBlank()) {
             searchError = tr("screen.moemusic.search.no_sources")
@@ -437,21 +435,12 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         searchInputText = query
         searchSourceDropdownOpen = false
         searchError = null
+        searchHiddenCount = 0
         dispatchSearchCommand(searchPanel.beginRemoteSearch(query = query, sourceId = sourceId))
     }
 
     private fun canLoadMoreSearchResults(): Boolean =
         searchPanel.canLoadMore(canSearch(), currentSelectedSearchSourceId())
-
-    private fun maybeLoadMoreSearchResults() {
-        dispatchSearchCommand(
-            searchPanel.maybeLoadMore(
-                visibleRows = visibleSearchRows(),
-                canSearch = canSearch(),
-                selectedSourceId = currentSelectedSearchSourceId(),
-            )
-        )
-    }
 
     private fun canLoadMoreQueueTracks(): Boolean =
         !queueLoading &&
@@ -2632,6 +2621,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
             return
         }
         selectedSearchSourceId = sourceId
+        searchHiddenCount = 0
         dispatchSearchCommand(searchPanel.beginRemoteSearch(query = searchQuery, sourceId = sourceId))
     }
 
