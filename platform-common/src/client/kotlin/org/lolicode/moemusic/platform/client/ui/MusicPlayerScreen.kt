@@ -10,8 +10,9 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import org.lolicode.moemusic.api.LocalizedText
 import org.lolicode.moemusic.api.model.*
-import org.lolicode.moemusic.clientcore.playback.CachedSearchTabState
 import org.lolicode.moemusic.clientcore.playback.SearchSourceInfo
+import org.lolicode.moemusic.clientcore.search.SearchPageCommand
+import org.lolicode.moemusic.clientcore.search.SearchPanelController
 import org.lolicode.moemusic.core.config.ClientVolume
 import org.lolicode.moemusic.core.config.ContentFilterClientListMode
 import org.lolicode.moemusic.core.contentfilter.ContentFilterRuleEditor
@@ -127,26 +128,26 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
     // -------------------------------------------------------------------------
 
     private var searchEditBox: EditBox? = null
-    private var rawSearchResults: List<SelectionEntry> = emptyList()
-    private var searchResults: List<SelectionEntry> = emptyList()
+    private val searchPanel = SearchPanelController(
+        pageSize = SEARCH_PAGE_SIZE,
+        prefetchThreshold = SEARCH_PREFETCH_THRESHOLD,
+    )
+    private val rawSearchResults: List<SelectionEntry> get() = searchPanel.rawEntries
+    private val searchResults: List<SelectionEntry> get() = searchPanel.visibleEntries
+    private val searchScrollOffset: Int get() = searchPanel.scrollOffset
+    private val searchLoading: Boolean get() = searchPanel.loading
+    private val searchQuery: String get() = searchPanel.query
+    private val searchTotal: Int get() = searchPanel.total
+    private val searchHasMore: Boolean get() = searchPanel.hasMore
+    private val searchResultSourceId: String get() = searchPanel.resultSourceId
+    private val selectionSessionId: String? get() = searchPanel.selectionSessionId
     private var searchError: String? = null
     private var searchActionError: String? = null
     private var searchActionSuccess: String? = null
-    private var searchScrollOffset = 0
-    private var searchLoading = false
-    private var searchQuery = ""
     private var searchInputText = ""
-    private var searchTotal = -1
-    private var searchHasMore = false
-    private var searchResultSourceId = ""
     private var selectedSearchSourceId: String? = null
     private var searchSourceDropdownOpen = false
     private var searchHiddenCount = 0
-    private var pendingSearchRequestId: Long? = null
-    private var deferredSearchAbsoluteOffset: Int? = null
-    private var consecutiveRemoteEmptyFilterRefills = 0
-    private var selectionSessionId: String? = null
-    private var pendingSelectionPageRequestId: Long? = null
 
     // -------------------------------------------------------------------------
     // Queue state
@@ -180,7 +181,6 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
     private var pendingContentFilterActionRequestId: Long? = null
     private var listControllerDragging: TrackListVariant? = null
     private var listControllerDragThumbOffset = 0
-    private var listControllerDragRequestedRemotePage = false
     private val serverExactTrackOverlays = linkedSetOf<ExactFilterKey>()
     private val serverExactArtistOverlays = linkedSetOf<ExactFilterKey>()
 
@@ -336,7 +336,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         if (listControllerDragging != null && listControllerDragging != activeListVariant) {
             listControllerDragging = null
             listControllerDragThumbOffset = 0
-            listControllerDragRequestedRemotePage = false
+            searchPanel.onDragEnded()
         }
         if (currentTab == Tab.NOW_PLAYING) {
             rowActionMenu = null
@@ -359,17 +359,16 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         searchInputText = cached.query
 
         val selectableIds = searchableSources().mapTo(linkedSetOf()) { it.id }
-        val canRestoreResults = cached.selectionSessionId != null || selectableIds.isEmpty() || cached.sourceId.isBlank() || cached.sourceId in selectableIds
-        if (!canRestoreResults) return
-
-        searchQuery = cached.query
-        rawSearchResults = cached.entries
-        selectionSessionId = cached.selectionSessionId
-        searchError = cached.failure
-        searchTotal = cached.total
-        searchHasMore = cached.hasMore
-        searchResultSourceId = cached.sourceId.ifBlank { currentSelectedSearchSourceId().orEmpty() }
-        applyClientSearchFilter(allowAutoRefill = false)
+        val restored = searchPanel.restoreCachedState(
+            cached = cached,
+            selectableSourceIds = selectableIds,
+            fallbackSourceId = currentSelectedSearchSourceId().orEmpty(),
+            visibleRows = visibleSearchRows(),
+            filter = ::applySearchFilter,
+        )
+        if (restored) {
+            searchError = cached.failure
+        }
     }
 
     private fun syncDraftInputsFromWidgets() {
@@ -379,57 +378,55 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
 
     private fun visibleSearchRows(): Int = visibleRows(searchRowH)
 
-    private fun effectiveSearchTotalCount(): Int = when {
-        searchTotal > 0 -> searchTotal
-        searchTotal == 0 && rawSearchResults.isNotEmpty() -> rawSearchResults.size
-        searchTotal >= 0 -> searchTotal
-        rawSearchResults.isNotEmpty() -> rawSearchResults.size
-        else -> 0
-    }
+    private fun effectiveSearchTotalCount(): Int = searchPanel.effectiveTotalCount()
 
-    private fun maxLoadedSearchScrollOffset(): Int =
-        (searchResults.size - visibleSearchRows()).coerceAtLeast(0)
+    private fun maxLoadedSearchScrollOffset(): Int = searchPanel.maxLoadedScrollOffset(visibleSearchRows())
 
     private fun maxSearchAbsoluteOffset(totalCount: Int = effectiveSearchTotalCount()): Int =
-        (totalCount - visibleSearchRows()).coerceAtLeast(0)
+        searchPanel.maxAbsoluteScrollOffset(visibleSearchRows(), totalCount)
 
-    private fun currentSearchAbsoluteOffset(): Int = searchScrollOffset.coerceIn(0, maxSearchAbsoluteOffset())
+    private fun currentSearchAbsoluteOffset(): Int = searchPanel.currentAbsoluteScrollOffset(visibleSearchRows())
 
-    private fun requestSearchPage(
-        query: String,
-        sourceId: String,
-        offset: Int,
-    ) {
-        if (!canSearch()) {
-            searchLoading = false
-            searchError = tr("error.moemusic.permission.search")
-            searchActionError = null
-            searchActionSuccess = null
-            pendingSearchRequestId = null
-            return
-        }
-        val normalizedOffset = offset.coerceAtLeast(0)
-        val reqId = ClientPlaybackHandler.sendSearchRequest(
-            query,
-            sourceId = sourceId,
-            limit = SEARCH_PAGE_SIZE,
-            offset = normalizedOffset,
-        )
-        if (reqId != null) {
-            searchLoading = true
-            pendingSearchRequestId = reqId
-            searchActionError = null
-            searchActionSuccess = null
-        } else {
-            searchLoading = false
-            pendingSearchRequestId = null
+    private fun dispatchSearchCommand(command: SearchPageCommand?) {
+        when (command) {
+            null -> return
+            is SearchPageCommand.FetchRemoteSearch -> {
+                if (!canSearch()) {
+                    searchPanel.markRequestDispatched(command, null)
+                    searchError = tr("error.moemusic.permission.search")
+                    searchActionError = null
+                    searchActionSuccess = null
+                    return
+                }
+                val reqId = ClientPlaybackHandler.sendSearchRequest(
+                    command.query,
+                    sourceId = command.sourceId,
+                    limit = command.limit,
+                    offset = command.offset.coerceAtLeast(0),
+                )
+                searchPanel.markRequestDispatched(command, reqId)
+                if (reqId != null) {
+                    searchActionError = null
+                    searchActionSuccess = null
+                }
+            }
+
+            is SearchPageCommand.FetchSelectionPage -> {
+                searchActionError = null
+                searchActionSuccess = null
+                val reqId = ClientPlaybackHandler.sendSelectionPageRequest(
+                    sessionId = command.sessionId,
+                    offset = command.offset.coerceAtLeast(0),
+                    limit = command.limit,
+                )
+                searchPanel.markRequestDispatched(command, reqId)
+            }
         }
     }
 
     private fun submitSearch(query: String) {
         val sourceId = currentSelectedSearchSourceId()
         if (sourceId.isNullOrBlank()) {
-            searchLoading = false
             searchError = tr("screen.moemusic.search.no_sources")
             searchActionError = null
             searchActionSuccess = null
@@ -437,69 +434,22 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         }
 
         searchInputText = query
-        searchScrollOffset = 0
         searchSourceDropdownOpen = false
         searchError = null
-        selectionSessionId = null
-        pendingSelectionPageRequestId = null
-        deferredSearchAbsoluteOffset = null
-        consecutiveRemoteEmptyFilterRefills = 0
-        requestSearchPage(query = query, sourceId = sourceId, offset = 0)
+        dispatchSearchCommand(searchPanel.beginRemoteSearch(query = query, sourceId = sourceId))
     }
 
-    private fun requestMoreSearchResults() {
-        if (!canLoadMoreSearchResults()) return
-        val sessionId = selectionSessionId
-        if (sessionId != null) {
-            searchActionError = null
-            searchActionSuccess = null
-            val reqId = ClientPlaybackHandler.sendSelectionPageRequest(
-                sessionId = sessionId,
-                offset = rawSearchResults.size,
-                limit = SEARCH_PAGE_SIZE,
-            )
-            if (reqId != null) {
-                searchLoading = true
-                pendingSelectionPageRequestId = reqId
-            } else {
-                searchLoading = false
-            }
-            return
-        }
-        val sourceId = currentSelectedSearchSourceId() ?: return
-        requestSearchPage(
-            query = searchQuery,
-            sourceId = sourceId,
-            offset = rawSearchResults.size,
-        )
-    }
-
-    private fun canLoadMoreSearchResults(): Boolean {
-        if (searchLoading) return false
-        if (selectionSessionId != null) {
-            return searchHasMore
-        }
-        return canSearch() &&
-                searchQuery.isNotBlank() &&
-                searchHasMore &&
-                searchResultSourceId.isNotBlank() &&
-                searchResultSourceId == currentSelectedSearchSourceId().orEmpty()
-    }
+    private fun canLoadMoreSearchResults(): Boolean =
+        searchPanel.canLoadMore(canSearch(), currentSelectedSearchSourceId())
 
     private fun maybeLoadMoreSearchResults() {
-        if (!canLoadMoreSearchResults()) return
-        if (selectionSessionId == null && consecutiveRemoteEmptyFilterRefills >= MAX_REMOTE_EMPTY_FILTER_REFILLS) {
-            return
-        }
-        if (searchResults.isEmpty()) {
-            if (rawSearchResults.isNotEmpty() && searchHasMore) {
-                requestMoreSearchResults()
-            }
-            return
-        }
-        if (searchScrollOffset + visibleSearchRows() >= searchResults.size - SEARCH_PREFETCH_THRESHOLD) {
-            requestMoreSearchResults()
-        }
+        dispatchSearchCommand(
+            searchPanel.maybeLoadMore(
+                visibleRows = visibleSearchRows(),
+                canSearch = canSearch(),
+                selectedSourceId = currentSelectedSearchSourceId(),
+            )
+        )
     }
 
     private fun canLoadMoreQueueTracks(): Boolean =
@@ -534,90 +484,23 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
     }
 
     private fun setSearchAbsoluteOffset(targetOffset: Int, fromDrag: Boolean = false) {
-        val previousOffset = currentSearchAbsoluteOffset()
-        val clampedTarget = targetOffset.coerceIn(0, maxSearchAbsoluteOffset())
-        if (rawSearchResults.isEmpty()) {
-            searchScrollOffset = 0
-            deferredSearchAbsoluteOffset = null
-            return
-        }
-
-        val loadedMaxOffset = maxLoadedSearchScrollOffset()
-        if (clampedTarget <= loadedMaxOffset) {
-            deferredSearchAbsoluteOffset = null
-            searchScrollOffset = clampedTarget
-            if (clampedTarget > previousOffset && !(fromDrag && selectionSessionId == null && listControllerDragRequestedRemotePage)) {
-                val wasLoading = searchLoading
-                maybeLoadMoreSearchResults()
-                if (fromDrag && selectionSessionId == null && !wasLoading && searchLoading) {
-                    listControllerDragRequestedRemotePage = true
-                }
-            }
-            return
-        }
-
-        if (selectionSessionId == null) {
-            // Remote search pagination hits upstream source APIs: cap dragging past loaded items
-            // to at most one next-page fetch per drag gesture instead of chaining across remote pages.
-            deferredSearchAbsoluteOffset = null
-            searchScrollOffset = loadedMaxOffset
-            if (!(fromDrag && listControllerDragRequestedRemotePage) &&
-                (!fromDrag || consecutiveRemoteEmptyFilterRefills < MAX_REMOTE_EMPTY_FILTER_REFILLS) &&
-                canLoadMoreSearchResults()
-            ) {
-                requestMoreSearchResults()
-                if (fromDrag && searchLoading) {
-                    listControllerDragRequestedRemotePage = true
-                }
-            }
-            return
-        }
-
-        if (searchLoading) {
-            deferredSearchAbsoluteOffset = clampedTarget
-            return
-        }
-
-        searchScrollOffset = loadedMaxOffset
-        if (canLoadMoreSearchResults()) {
-            deferredSearchAbsoluteOffset = clampedTarget
-            requestMoreSearchResults()
-        } else {
-            deferredSearchAbsoluteOffset = null
-        }
-    }
-
-    private fun applyDeferredSearchAbsoluteOffsetIfNeeded(hasPageProgress: Boolean): Boolean {
-        val deferredOffset = deferredSearchAbsoluteOffset ?: return false
-        val loadedMaxOffset = maxLoadedSearchScrollOffset()
-        return if (!hasPageProgress || selectionSessionId == null || deferredOffset <= loadedMaxOffset || !searchHasMore) {
-            searchScrollOffset = deferredOffset.coerceIn(0, loadedMaxOffset)
-            deferredSearchAbsoluteOffset = null
-            false
-        } else {
-            searchScrollOffset = loadedMaxOffset
-            requestMoreSearchResults()
-            true
-        }
+        dispatchSearchCommand(
+            searchPanel.scrollTo(
+                targetOffset = targetOffset,
+                visibleRows = visibleSearchRows(),
+                fromDrag = fromDrag,
+                canSearch = canSearch(),
+                selectedSourceId = currentSelectedSearchSourceId(),
+            )
+        )
     }
 
     private fun clearDisplayedSearchState() {
-        rawSearchResults = emptyList()
-        searchResults = emptyList()
+        searchPanel.clear()
+        searchHiddenCount = 0
         searchError = null
         searchActionError = null
         searchActionSuccess = null
-        searchScrollOffset = 0
-        searchLoading = false
-        searchQuery = ""
-        searchTotal = -1
-        searchHasMore = false
-        selectionSessionId = null
-        searchResultSourceId = ""
-        pendingSearchRequestId = null
-        pendingSelectionPageRequestId = null
-        deferredSearchAbsoluteOffset = null
-        consecutiveRemoteEmptyFilterRefills = 0
         cacheSearchState()
     }
 
@@ -799,20 +682,12 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
     }
 
     private fun cacheSearchState() {
-        val state = if (searchQuery.isBlank() && searchResults.isEmpty() && searchError.isNullOrBlank() && selectionSessionId == null) {
-            null
-        } else {
-            CachedSearchTabState(
-                query = searchQuery,
-                sourceId = searchResultSourceId.ifBlank { currentSelectedSearchSourceId().orEmpty() },
-                entries = rawSearchResults,
-                total = searchTotal,
-                hasMore = searchHasMore,
+        ClientPlaybackHandler.cacheSearchTabState(
+            searchPanel.toCachedState(
+                fallbackSourceId = currentSelectedSearchSourceId().orEmpty(),
                 failure = searchError,
-                selectionSessionId = selectionSessionId,
             )
-        }
-        ClientPlaybackHandler.cacheSearchTabState(state)
+        )
     }
 
     private fun applySelectionChoices(
@@ -824,44 +699,20 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         successMessage: String?,
         switchToSearchTab: Boolean,
     ) {
-        searchLoading = false
         searchError = null
         searchActionError = null
         searchActionSuccess = successMessage
-        if (offset == 0) {
-            rawSearchResults = entries
-        } else {
-            val newRaw = rawSearchResults.toMutableList()
-            for ((i, entry) in entries.withIndex()) {
-                val idx = offset + i
-                if (idx < newRaw.size) {
-                    newRaw[idx] = entry
-                } else {
-                    newRaw.add(entry)
-                }
-            }
-            rawSearchResults = newRaw
-        }
-        val effectiveTotal = if (total == 0 && entries.isNotEmpty()) {
-            (offset + entries.size).coerceAtLeast(rawSearchResults.size)
-        } else {
-            total
-        }
-        if (effectiveTotal >= 0 && effectiveTotal < rawSearchResults.size) {
-            rawSearchResults = rawSearchResults.take(effectiveTotal)
-        }
-        searchScrollOffset = 0
-        searchQuery = ""
-        selectionSessionId = sessionId
-        searchTotal = effectiveTotal
-        searchHasMore = hasMore
-        searchResultSourceId = entries.firstOrNull()?.sourceId.orEmpty()
-        pendingSearchRequestId = null
-        pendingSelectionPageRequestId = null
-        deferredSearchAbsoluteOffset = null
-        consecutiveRemoteEmptyFilterRefills = 0
-        applyClientSearchFilter()
+        val nextCommand = searchPanel.openSelectionChoices(
+            sessionId = sessionId,
+            entries = entries,
+            offset = offset,
+            reportedTotal = total,
+            hasMore = hasMore,
+            visibleRows = visibleSearchRows(),
+            filter = ::applySearchFilter,
+        )
         cacheSearchState()
+        dispatchSearchCommand(nextCommand)
         if (switchToSearchTab) {
             currentTab = Tab.SEARCH
         }
@@ -871,11 +722,15 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
     }
 
     private fun applyClientSearchFilter(allowAutoRefill: Boolean = true) {
-        searchResults = applySearchFilter(rawSearchResults)
-        searchScrollOffset = searchScrollOffset.coerceIn(0, maxLoadedSearchScrollOffset())
-        if (allowAutoRefill && searchResults.isEmpty() && rawSearchResults.isNotEmpty() && searchHasMore) {
-            maybeLoadMoreSearchResults()
-        }
+        dispatchSearchCommand(
+            searchPanel.reapplyFilter(
+                visibleRows = visibleSearchRows(),
+                canSearch = canSearch(),
+                selectedSourceId = currentSelectedSearchSourceId(),
+                allowAutoRefill = allowAutoRefill,
+                filter = ::applySearchFilter,
+            )
+        )
     }
 
     private fun applyClientQueueFilter() {
@@ -2283,7 +2138,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         if (listControllerDragging != null) {
             listControllerDragging = null
             listControllerDragThumbOffset = 0
-            listControllerDragRequestedRemotePage = false
+            searchPanel.onDragEnded()
             return true
         }
         if (volumeBarDragging) {
@@ -2453,7 +2308,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
 
         listControllerDragging = variant
         listControllerDragThumbOffset = my - layout.thumbY
-        listControllerDragRequestedRemotePage = false
+        searchPanel.onDragStarted()
         updateListControllerDrag(variant, my)
         return true
     }
@@ -2791,15 +2646,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
             return
         }
         selectedSearchSourceId = sourceId
-        selectionSessionId = null
-        pendingSelectionPageRequestId = null
-        deferredSearchAbsoluteOffset = null
-        consecutiveRemoteEmptyFilterRefills = 0
-        requestSearchPage(
-            query = searchQuery,
-            sourceId = sourceId,
-            offset = 0,
-        )
+        dispatchSearchCommand(searchPanel.beginRemoteSearch(query = searchQuery, sourceId = sourceId))
     }
 
     // -------------------------------------------------------------------------
@@ -2824,57 +2671,29 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         Minecraft.getInstance().execute {
             rowActionMenu = null
             rowActionMenuLayout = null
-            val expectedRequestId = pendingSearchRequestId ?: return@execute
-            if (response.request_id != expectedRequestId) {
-                return@execute
-            }
+            val failure = response.failure.ifEmpty { null }
+            val outcome = searchPanel.onRemoteSearchResponse(
+                requestId = response.request_id,
+                query = response.query,
+                sourceId = response.source_id,
+                entries = response.entries.map { it.toApi() },
+                offset = response.offset,
+                reportedTotal = response.total,
+                hasMore = response.has_more,
+                failure = failure,
+                visibleRows = visibleSearchRows(),
+                canSearch = canSearch(),
+                selectedSourceId = currentSelectedSearchSourceId(),
+                filter = ::applySearchFilter,
+            )
+            if (!outcome.accepted) return@execute
 
-            pendingSearchRequestId = null
-            selectionSessionId = null
-            pendingSelectionPageRequestId = null
-            searchLoading = false
             searchInputText = response.query
-            searchError = response.failure.ifEmpty { null }
-            if (response.failure.isEmpty()) {
-                val pageTracks = response.entries.map { it.toApi() }
-                searchQuery = response.query
-                searchResultSourceId = response.source_id.ifBlank { currentSelectedSearchSourceId().orEmpty() }
-                val effectiveTotal = if (response.total == 0 && pageTracks.isNotEmpty()) {
-                    (response.offset + pageTracks.size).coerceAtLeast(pageTracks.size)
-                } else {
-                    response.total
-                }
-                searchTotal = effectiveTotal
-                searchHasMore = response.has_more
+            searchError = failure
+            if (failure == null) {
                 selectedSearchSourceId = searchResultSourceId
-                val previousVisibleCount = if (response.offset <= 0) 0 else searchResults.size
-                if (response.offset <= 0) {
-                    consecutiveRemoteEmptyFilterRefills = 0
-                }
-                rawSearchResults = when {
-                    response.offset <= 0 -> pageTracks
-                    response.offset <= rawSearchResults.size -> rawSearchResults.take(response.offset) + pageTracks
-                    else -> rawSearchResults + pageTracks
-                }
-                if (effectiveTotal >= 0 && effectiveTotal < rawSearchResults.size) {
-                    rawSearchResults = rawSearchResults.take(effectiveTotal)
-                }
-                applyClientSearchFilter(allowAutoRefill = false)
-                val addedVisibleRows = searchResults.size - previousVisibleCount
-                if (addedVisibleRows > 0) {
-                    consecutiveRemoteEmptyFilterRefills = 0
-                } else if (response.offset > 0 && pageTracks.isNotEmpty()) {
-                    consecutiveRemoteEmptyFilterRefills += 1
-                }
                 cacheSearchState()
-                if (!applyDeferredSearchAbsoluteOffsetIfNeeded(hasPageProgress = pageTracks.isNotEmpty())) {
-                    searchScrollOffset = searchScrollOffset.coerceIn(0, maxLoadedSearchScrollOffset())
-                    if (pageTracks.isNotEmpty()) {
-                        maybeLoadMoreSearchResults()
-                    }
-                }
-            } else {
-                deferredSearchAbsoluteOffset = null
+                dispatchSearchCommand(outcome.nextCommand)
             }
             if (currentTab == Tab.SEARCH) {
                 rebuildScreenWidgets()
@@ -2968,38 +2787,25 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
 
     override fun onSelectionPageResponse(response: SelectionPageResponse) {
         Minecraft.getInstance().execute {
-            if (pendingSelectionPageRequestId != response.request_id) return@execute
-            pendingSelectionPageRequestId = null
-            searchLoading = false
-            if (response.failure.isEmpty()) {
-                val pageChoices = response.choices.map { it.toApi() }
-                selectionSessionId = response.session_id.ifEmpty { selectionSessionId }
-                val effectiveTotal = if (response.total == 0 && pageChoices.isNotEmpty()) {
-                    (response.offset + pageChoices.size).coerceAtLeast(pageChoices.size)
-                } else {
-                    response.total
-                }
-                searchTotal = effectiveTotal
-                searchHasMore = response.has_more
-                rawSearchResults = when {
-                    response.offset <= 0 -> pageChoices
-                    response.offset <= rawSearchResults.size -> rawSearchResults.take(response.offset) + pageChoices
-                    else -> rawSearchResults + pageChoices
-                }
-                if (effectiveTotal >= 0 && effectiveTotal < rawSearchResults.size) {
-                    rawSearchResults = rawSearchResults.take(effectiveTotal)
-                }
-                applyClientSearchFilter(allowAutoRefill = false)
+            val failure = response.failure.ifEmpty { null }
+            val outcome = searchPanel.onSelectionPageResponse(
+                requestId = response.request_id,
+                sessionId = response.session_id.ifEmpty { null },
+                entries = response.choices.map { it.toApi() },
+                offset = response.offset,
+                reportedTotal = response.total,
+                hasMore = response.has_more,
+                failure = failure,
+                visibleRows = visibleSearchRows(),
+                filter = ::applySearchFilter,
+            )
+            if (!outcome.accepted) return@execute
+
+            if (failure == null) {
                 cacheSearchState()
-                if (!applyDeferredSearchAbsoluteOffsetIfNeeded(hasPageProgress = pageChoices.isNotEmpty())) {
-                    searchScrollOffset = searchScrollOffset.coerceIn(0, maxLoadedSearchScrollOffset())
-                    if (pageChoices.isNotEmpty()) {
-                        maybeLoadMoreSearchResults()
-                    }
-                }
+                dispatchSearchCommand(outcome.nextCommand)
             } else {
-                searchError = response.failure
-                deferredSearchAbsoluteOffset = null
+                searchError = failure
             }
             if (currentTab == Tab.SEARCH) {
                 rebuildScreenWidgets()
@@ -3218,7 +3024,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         ClientPlaybackHandler.guiListener = null
         listControllerDragging = null
         listControllerDragThumbOffset = 0
-        listControllerDragRequestedRemotePage = false
+        searchPanel.onDragEnded()
         super.removed()
     }
 
@@ -3406,7 +3212,6 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         val TITLE: Component = McText.translatable("screen.moemusic.title")
         private const val SEARCH_PAGE_SIZE = 20
         private const val SEARCH_PREFETCH_THRESHOLD = 2
-        private const val MAX_REMOTE_EMPTY_FILTER_REFILLS = 2
         private const val QUEUE_PAGE_SIZE = 20
         private const val QUEUE_PREFETCH_THRESHOLD = 2
     }

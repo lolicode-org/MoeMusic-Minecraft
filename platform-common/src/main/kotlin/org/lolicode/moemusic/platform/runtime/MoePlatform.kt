@@ -114,6 +114,10 @@ object MoePlatform {
                     broadcastSkippedUserQueueTrack(track, reason)
                 }
 
+                override fun onUserQueueTrackDeferred(track: TrackInfo, reason: LocalizedText?) {
+                    broadcastDeferredUserQueueTrack(track, reason)
+                }
+
                 override fun onTrackSubmitted(track: TrackInfo, result: TrackAddResult) {
                     broadcastSubmittedTrack(track, result)
                 }
@@ -205,6 +209,21 @@ object MoePlatform {
             }
             player.entity().displayClientMessage(
                 LocalizedChatRenderer.prefixed(player.locale, message, LocalizedChatRenderer.Tone.FAILURE),
+                false,
+            )
+        }
+    }
+
+    private fun broadcastDeferredUserQueueTrack(track: TrackInfo, reason: LocalizedText?) {
+        val title = displayTrackTitle(track)
+        MinecraftUserRegistry.allActive().forEach { player ->
+            val message = if (reason.isNullOrBlank()) {
+                LocalizedText.key("action.moemusic.playback.queue_track_deferred", title)
+            } else {
+                LocalizedText.key("action.moemusic.playback.queue_track_deferred_reason", title, reason)
+            }
+            player.entity().displayClientMessage(
+                LocalizedChatRenderer.prefixed(player.locale, message, LocalizedChatRenderer.Tone.NEUTRAL),
                 false,
             )
         }
