@@ -183,6 +183,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
     private var pendingContentFilterActionRequestId: Long? = null
     private var listControllerDragging: TrackListVariant? = null
     private var listControllerDragThumbOffset = 0
+    private var listControllerDragRequestedRemotePage = false
     private val serverExactTrackOverlays = linkedSetOf<ExactFilterKey>()
     private val serverExactArtistOverlays = linkedSetOf<ExactFilterKey>()
 
@@ -326,6 +327,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         if (listControllerDragging != null && listControllerDragging != activeListVariant) {
             listControllerDragging = null
             listControllerDragThumbOffset = 0
+            listControllerDragRequestedRemotePage = false
         }
         if (currentTab == Tab.NOW_PLAYING) {
             rowActionMenu = null
@@ -358,7 +360,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         searchTotal = cached.total
         searchHasMore = cached.hasMore
         searchResultSourceId = cached.sourceId.ifBlank { currentSelectedSearchSourceId().orEmpty() }
-        applyClientSearchFilter()
+        applyClientSearchFilter(allowAutoRefill = false)
     }
 
     private fun syncDraftInputsFromWidgets() {
@@ -429,6 +431,8 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         searchScrollOffset = 0
         searchSourceDropdownOpen = false
         searchError = null
+        selectionSessionId = null
+        pendingSelectionPageRequestId = null
         deferredSearchAbsoluteOffset = null
         consecutiveRemoteEmptyFilterRefills = 0
         requestSearchPage(query = query, sourceId = sourceId, offset = 0)
@@ -475,7 +479,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
 
     private fun maybeLoadMoreSearchResults() {
         if (!canLoadMoreSearchResults()) return
-        if (selectionSessionId == null && consecutiveRemoteEmptyFilterRefills > MAX_REMOTE_EMPTY_FILTER_REFILLS) {
+        if (selectionSessionId == null && consecutiveRemoteEmptyFilterRefills >= MAX_REMOTE_EMPTY_FILTER_REFILLS) {
             return
         }
         if (searchResults.isEmpty()) {
@@ -520,7 +524,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         }
     }
 
-    private fun setSearchAbsoluteOffset(targetOffset: Int) {
+    private fun setSearchAbsoluteOffset(targetOffset: Int, fromDrag: Boolean = false) {
         val previousOffset = currentSearchAbsoluteOffset()
         val clampedTarget = targetOffset.coerceIn(0, maxSearchAbsoluteOffset())
         if (rawSearchResults.isEmpty()) {
@@ -533,19 +537,29 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         if (clampedTarget <= loadedMaxOffset) {
             deferredSearchAbsoluteOffset = null
             searchScrollOffset = clampedTarget
-            if (!searchLoading && clampedTarget > previousOffset) {
+            if (clampedTarget > previousOffset && !(fromDrag && selectionSessionId == null && listControllerDragRequestedRemotePage)) {
+                val wasLoading = searchLoading
                 maybeLoadMoreSearchResults()
+                if (fromDrag && selectionSessionId == null && !wasLoading && searchLoading) {
+                    listControllerDragRequestedRemotePage = true
+                }
             }
             return
         }
 
         if (selectionSessionId == null) {
             // Remote search pagination hits upstream source APIs: cap dragging past loaded items
-            // to at most one next-page fetch instead of chaining across dozens of remote pages.
+            // to at most one next-page fetch per drag gesture instead of chaining across remote pages.
             deferredSearchAbsoluteOffset = null
             searchScrollOffset = loadedMaxOffset
-            if (!searchLoading && canLoadMoreSearchResults()) {
+            if (!(fromDrag && listControllerDragRequestedRemotePage) &&
+                (!fromDrag || consecutiveRemoteEmptyFilterRefills < MAX_REMOTE_EMPTY_FILTER_REFILLS) &&
+                canLoadMoreSearchResults()
+            ) {
                 requestMoreSearchResults()
+                if (fromDrag && searchLoading) {
+                    listControllerDragRequestedRemotePage = true
+                }
             }
             return
         }
@@ -564,10 +578,10 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         }
     }
 
-    private fun applyDeferredSearchAbsoluteOffsetIfNeeded(): Boolean {
+    private fun applyDeferredSearchAbsoluteOffsetIfNeeded(hasPageProgress: Boolean): Boolean {
         val deferredOffset = deferredSearchAbsoluteOffset ?: return false
         val loadedMaxOffset = maxLoadedSearchScrollOffset()
-        return if (selectionSessionId == null || deferredOffset <= loadedMaxOffset || !searchHasMore) {
+        return if (!hasPageProgress || selectionSessionId == null || deferredOffset <= loadedMaxOffset || !searchHasMore) {
             searchScrollOffset = deferredOffset.coerceIn(0, loadedMaxOffset)
             deferredSearchAbsoluteOffset = null
             false
@@ -836,6 +850,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         pendingSearchRequestId = null
         pendingSelectionPageRequestId = null
         deferredSearchAbsoluteOffset = null
+        consecutiveRemoteEmptyFilterRefills = 0
         applyClientSearchFilter()
         cacheSearchState()
         if (switchToSearchTab) {
@@ -2241,6 +2256,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         if (listControllerDragging != null) {
             listControllerDragging = null
             listControllerDragThumbOffset = 0
+            listControllerDragRequestedRemotePage = false
             return true
         }
         if (volumeBarDragging) {
@@ -2408,6 +2424,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
 
         listControllerDragging = variant
         listControllerDragThumbOffset = my - layout.thumbY
+        listControllerDragRequestedRemotePage = false
         updateListControllerDrag(variant, my)
         return true
     }
@@ -2419,7 +2436,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         val ratio = if (layout.thumbTravel == 0) 0f else (thumbTop - layout.trackY).toFloat() / layout.thumbTravel.toFloat()
         val targetOffset = (ratio * layout.maxOffset.toFloat()).roundToInt().coerceIn(0, layout.maxOffset)
         when (variant) {
-            TrackListVariant.SEARCH -> setSearchAbsoluteOffset(targetOffset)
+            TrackListVariant.SEARCH -> setSearchAbsoluteOffset(targetOffset, fromDrag = true)
             TrackListVariant.QUEUE -> {
                 queueScrollOffset = targetOffset
                 maybeLoadMoreQueueTracks()
@@ -2745,6 +2762,8 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
             return
         }
         selectedSearchSourceId = sourceId
+        selectionSessionId = null
+        pendingSelectionPageRequestId = null
         deferredSearchAbsoluteOffset = null
         consecutiveRemoteEmptyFilterRefills = 0
         requestSearchPage(
@@ -2782,6 +2801,8 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
             }
 
             pendingSearchRequestId = null
+            selectionSessionId = null
+            pendingSelectionPageRequestId = null
             searchLoading = false
             searchInputText = response.query
             searchError = response.failure.ifEmpty { null }
@@ -2813,11 +2834,11 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
                 val addedVisibleRows = searchResults.size - previousVisibleCount
                 if (addedVisibleRows > 0) {
                     consecutiveRemoteEmptyFilterRefills = 0
-                } else if (selectionSessionId == null && pageTracks.isNotEmpty()) {
+                } else if (response.offset > 0 && pageTracks.isNotEmpty()) {
                     consecutiveRemoteEmptyFilterRefills += 1
                 }
                 cacheSearchState()
-                if (!applyDeferredSearchAbsoluteOffsetIfNeeded()) {
+                if (!applyDeferredSearchAbsoluteOffsetIfNeeded(hasPageProgress = pageTracks.isNotEmpty())) {
                     searchScrollOffset = searchScrollOffset.coerceIn(0, maxLoadedSearchScrollOffset())
                     if (pageTracks.isNotEmpty()) {
                         maybeLoadMoreSearchResults()
@@ -2940,11 +2961,8 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
                     rawSearchResults = rawSearchResults.take(effectiveTotal)
                 }
                 applyClientSearchFilter(allowAutoRefill = false)
-                if (searchResults.isNotEmpty()) {
-                    consecutiveRemoteEmptyFilterRefills = 0
-                }
                 cacheSearchState()
-                if (!applyDeferredSearchAbsoluteOffsetIfNeeded()) {
+                if (!applyDeferredSearchAbsoluteOffsetIfNeeded(hasPageProgress = pageChoices.isNotEmpty())) {
                     searchScrollOffset = searchScrollOffset.coerceIn(0, maxLoadedSearchScrollOffset())
                     if (pageChoices.isNotEmpty()) {
                         maybeLoadMoreSearchResults()
@@ -3171,6 +3189,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
         ClientPlaybackHandler.guiListener = null
         listControllerDragging = null
         listControllerDragThumbOffset = 0
+        listControllerDragRequestedRemotePage = false
         super.removed()
     }
 
@@ -3270,7 +3289,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
                 }
             }
         }
-        applyClientSearchFilter()
+        applyClientSearchFilter(allowAutoRefill = false)
         applyClientQueueFilter()
     }
 
