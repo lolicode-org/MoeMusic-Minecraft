@@ -4,7 +4,7 @@ This document serves as working guidance for AI agents and developers working on
 
 ## Project Baseline & Branch Strategy
 
-- **Multi-Version Maintenance**: The repository uses separate Git branches to target different Minecraft versions (this worktree is `version/26.2`). The default branch always points to the latest supported Minecraft version.
+- **Multi-Version Maintenance**: The repository uses separate Git branches to target different Minecraft versions (this worktree is `version/26.3`). The default branch always points to the latest supported Minecraft version.
 - **Java Target Split**: Loader-facing modules like `:platform-common`, `:fabric`, and `:neoforge` compile at the Java level required by the target Minecraft version (Java 25 for Minecraft 26.1+, Java 21 for 1.21.1, and Java 17 for 1.20.1/1.19/1.18.2). The Java 17 targets should still be compiled with JDK 21 because some toolchains will not work with older JDKs, but the bytecode target should be set to 17.
 - **Gradle Builds**: The platform build supports two dependency modes: local sibling composite build (`includeBuild("../shared")`) for development, and consuming published core artifacts from Maven repositories.
 
