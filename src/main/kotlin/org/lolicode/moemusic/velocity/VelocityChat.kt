@@ -35,6 +35,10 @@ object VelocityChat {
         message(sender, VelocityChatFormatting.prefixed(locale(sender), text, VelocityChatFormatting.Tone.FAILURE))
     }
 
+    fun neutral(sender: CommandSource, text: LocalizedText) {
+        message(sender, VelocityChatFormatting.prefixed(locale(sender), text, VelocityChatFormatting.Tone.NEUTRAL))
+    }
+
     fun plain(sender: CommandSource, text: String) {
         message(sender, "§7[MoeMusic] §f$text")
     }
