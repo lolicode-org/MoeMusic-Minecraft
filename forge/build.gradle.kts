@@ -241,6 +241,7 @@ renamer {
 }
 
 val renameBadPacketsForgeForDev = renamer.classes("renameBadPacketsForgeForDev") {
+    javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
     input.set(layout.file(rawBadPacketsForge.elements.map { elements ->
         elements.single().asFile
     }))
@@ -473,6 +474,7 @@ val installShadowJar = tasks.register<ShadowJar>("installShadowJar") {
 }
 
 val reobfInstallJar = renamer.classes("reobfInstallJar", installShadowJar) {
+    javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
     dependsOn(installShadowJar)
     naiveSrg.set(true)
     accessTransformers.set(true)
