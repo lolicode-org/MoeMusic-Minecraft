@@ -13,7 +13,7 @@ pluginManagement {
     }
 }
 
-rootProject.name = "moemusic-26.3"
+rootProject.name = "moemusic-26.4"
 
 val sharedBuildDir = file("../shared")
 val useCompositeShared =

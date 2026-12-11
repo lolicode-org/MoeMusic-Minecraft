@@ -41,15 +41,15 @@
 	],
 	"depends": {
 		"fabricloader": "*",
-		"minecraft": ">=26.3",
+		"minecraft": ">=26.4",
 		"java": ">=25",
 		"fabric-api": "*",
 		"fabric-language-kotlin": ">=1.11.0",
-		"badpackets": ">=0.12.0"
+		"badpackets": ">=0.13.0"
 	},
 	"suggests": {
-		"cloth-config": ">=26.3",
+		"cloth-config": ">=26.4",
 		"fabric-permissions-api-v0": ">=0.7.0",
-		"modmenu": ">20.999"
+		"modmenu": ">21.999"
 	}
 }

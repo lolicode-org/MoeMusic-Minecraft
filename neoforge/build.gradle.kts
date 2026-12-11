@@ -168,9 +168,9 @@ dependencies {
     compileOnly(libs.luckperms.api)
     compileOnly(libs.sponge.mixin)
 }
-// NeoForge 26.x's strict dependency graph requires SLF4J 2.0.17.
+// NeoForge 26.4's strict dependency graph requires SLF4J 2.0.20.
 configurations.configureEach {
-    resolutionStrategy.force("org.slf4j:slf4j-api:2.0.17")
+    resolutionStrategy.force("org.slf4j:slf4j-api:2.0.20")
 }
 
 tasks.processResources {
