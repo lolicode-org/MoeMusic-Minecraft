@@ -7,6 +7,7 @@ import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.events.GuiEventListener
 import net.minecraft.client.gui.narration.NarratableEntry
 import net.minecraft.client.gui.narration.NarrationElementOutput
+import net.minecraft.client.gui.narration.NarrationTrigger
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import java.util.Optional
@@ -34,12 +35,9 @@ internal class ActionButtonListEntry(fieldName: Component?, buttonText: Componen
         x: Int,
         entryWidth: Int,
         entryHeight: Int,
-        mouseX: Int,
-        mouseY: Int,
         isHovered: Boolean,
-        delta: Float,
     ) {
-        super.extractRenderState(graphics, index, y, x, entryWidth, entryHeight, mouseX, mouseY, isHovered, delta)
+        super.extractRenderState(graphics, index, y, x, entryWidth, entryHeight, isHovered)
         val minecraft = Minecraft.getInstance()
         val window = minecraft.window
         val displayedFieldName = displayedFieldName
@@ -69,14 +67,15 @@ internal class ActionButtonListEntry(fieldName: Component?, buttonText: Componen
             buttonWidget.setX(x + entryWidth - buttonWidth)
         }
 
-        buttonWidget.extractRenderState(graphics, mouseX, mouseY, delta)
+        buttonWidget.extractRenderState(graphics)
     }
 
     override fun children(): MutableList<out GuiEventListener> = widgets
 
     override fun narratables(): MutableList<out NarratableEntry> = widgets
 
-    override fun narrationPriority(): NarratableEntry.NarrationPriority = buttonWidget.narrationPriority()
+    override fun narrationPriority(narrationTrigger: NarrationTrigger): NarratableEntry.NarrationPriority =
+        buttonWidget.narrationPriority(narrationTrigger)
 
     override fun updateNarration(output: NarrationElementOutput) {
         buttonWidget.updateNarration(output)

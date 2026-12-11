@@ -41,7 +41,7 @@ class MusicPlayerUnavailableScreen(
         }
     }
 
-    override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
+    override fun extractRenderState(context: GuiGraphicsExtractor) {
         context.centeredText(font, titleComponent(currentIssue()), width / 2, 40, 0xFFFFFFFF.toInt())
         context.textWithWordWrap(
             font,
@@ -51,7 +51,7 @@ class MusicPlayerUnavailableScreen(
             280,
             0xFFC0C0C0.toInt(),
         )
-        super.extractRenderState(context, mouseX, mouseY, delta)
+        super.extractRenderState(context)
     }
 
     override fun onClose() {

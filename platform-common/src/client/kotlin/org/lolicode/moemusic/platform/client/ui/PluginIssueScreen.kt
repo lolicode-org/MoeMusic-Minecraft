@@ -153,7 +153,7 @@ class PluginIssueScreen(
         }
     }
 
-    override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
+    override fun extractRenderState(context: GuiGraphicsExtractor) {
         // Background dim
         context.fill(0, 0, width, height, 0xC0101010.toInt())
 
@@ -245,7 +245,7 @@ class PluginIssueScreen(
             context.fill(scrollbarX, thumbY, scrollbarX + scrollbarW, thumbY + thumbH, 0x88FFFFFF.toInt())
         }
 
-        super.extractRenderState(context, mouseX, mouseY, delta)
+        super.extractRenderState(context)
     }
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, horizAmount: Double, vertAmount: Double): Boolean {

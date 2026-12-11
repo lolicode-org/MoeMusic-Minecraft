@@ -1,6 +1,5 @@
 package org.lolicode.moemusic
 
-import net.minecraft.server.level.ServerPlayer
 import net.neoforged.fml.common.Mod
 import net.neoforged.fml.loading.FMLPaths
 import net.neoforged.neoforge.common.NeoForge
@@ -62,13 +61,13 @@ object MoeMusic {
     }
 
     private fun onPlayerLoggedIn(event: PlayerEvent.PlayerLoggedInEvent) {
-        val player = event.entity as? ServerPlayer ?: return
+        val player = event.entity
         val locale = UserSessionRegistry.localeFor(player.uuid) ?: "en_us"
         ServerConnectionEventsDispatcher.connected(MinecraftUserRegistry.snapshot(player, locale))
     }
 
     private fun onPlayerLoggedOut(event: PlayerEvent.PlayerLoggedOutEvent) {
-        val player = event.entity as? ServerPlayer ?: return
+        val player = event.entity
         val locale = UserSessionRegistry.localeFor(player.uuid) ?: "en_us"
         ServerConnectionEventsDispatcher.disconnected(MinecraftUserRegistry.snapshot(player, locale))
         NetworkSetup.handleDisconnect(player.uuid)

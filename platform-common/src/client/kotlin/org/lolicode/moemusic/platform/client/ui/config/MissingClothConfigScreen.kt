@@ -23,8 +23,8 @@ class MissingClothConfigScreen(
         )
     }
 
-    override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-        super.extractRenderState(context, mouseX, mouseY, delta)
+    override fun extractRenderState(context: GuiGraphicsExtractor) {
+        super.extractRenderState(context)
         context.centeredText(font, title, width / 2, 40, 0xFFFFFFFF.toInt())
         context.textWithWordWrap(
             font,

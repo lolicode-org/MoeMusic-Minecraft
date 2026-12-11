@@ -1,5 +1,6 @@
 package org.lolicode.moemusic.client
 
+import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.resources.Identifier
 import net.neoforged.api.distmarker.Dist
@@ -9,7 +10,7 @@ import net.neoforged.fml.common.Mod
 import net.neoforged.fml.loading.FMLPaths
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent
 import net.neoforged.neoforge.client.event.ClientTickEvent
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent
 import net.neoforged.neoforge.client.event.lifecycle.ClientStartedEvent
 import net.neoforged.neoforge.client.event.lifecycle.ClientStoppingEvent
@@ -29,7 +30,6 @@ import org.lolicode.moemusic.platform.client.ui.config.MoeMusicConfigScreen
 import org.lolicode.moemusic.platform.client.network.ClientNetworkSetup
 import org.lolicode.moemusic.platform.client.ui.NowPlayingHud
 import thedarkcolour.kotlinforforge.neoforge.forge.MOD_BUS
-import java.util.function.Supplier
 
 private const val CLOTH_CONFIG_MOD_ID: String = "cloth_config"
 
@@ -63,7 +63,7 @@ object MoeMusicClient {
         ClientNetworkSetup.register()
 
         MOD_BUS.addListener(::onRegisterKeyMappings)
-        MOD_BUS.addListener(::onRegisterGuiLayers)
+        MOD_BUS.addListener(::onRegisterHudLayers)
 
         NeoForge.EVENT_BUS.addListener(::onClientStarted)
         NeoForge.EVENT_BUS.addListener(::onClientStopping)
@@ -75,13 +75,18 @@ object MoeMusicClient {
     }
 
     private fun onRegisterKeyMappings(event: RegisterKeyMappingsEvent) {
-        keyBindings = MoeMusicClientKeyBindingRegistry.register { keyMapping ->
-            event.register(keyMapping)
-            keyMapping
-        }
+        keyBindings = MoeMusicClientKeyBindingRegistry.register(
+            registerCategory = { id ->
+                KeyMapping.Category(id).also(event::registerCategory)
+            },
+            registerKeyMapping = { keyMapping ->
+                event.register(keyMapping)
+                keyMapping
+            },
+        )
     }
 
-    private fun onRegisterGuiLayers(event: RegisterGuiLayersEvent) {
+    private fun onRegisterHudLayers(event: RegisterHudLayersEvent) {
         event.registerBelowAll(
             Identifier.fromNamespaceAndPath(MoeMusic.MOD_ID, "now_playing"),
             NowPlayingHud::extractRenderState,

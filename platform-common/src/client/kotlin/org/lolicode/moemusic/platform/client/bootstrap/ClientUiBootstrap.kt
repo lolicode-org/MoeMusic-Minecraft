@@ -38,12 +38,14 @@ data class MoeMusicClientKeyBindings(
 
 object MoeMusicClientKeyBindingRegistry {
 
-    private val keyCategory: KeyMapping.Category = KeyMapping.Category.register(
-        Identifier.fromNamespaceAndPath("moemusic", "general")
-    )
+    val keyCategoryId: Identifier = Identifier.fromNamespaceAndPath("moemusic", "general")
 
-    fun register(registerKeyMapping: (KeyMapping) -> KeyMapping): MoeMusicClientKeyBindings =
-        MoeMusicClientKeyBindings(
+    fun register(
+        registerCategory: (Identifier) -> KeyMapping.Category,
+        registerKeyMapping: (KeyMapping) -> KeyMapping,
+    ): MoeMusicClientKeyBindings {
+        val keyCategory = registerCategory(keyCategoryId)
+        return MoeMusicClientKeyBindings(
             openGuiKey = registerKeyMapping(
                 KeyMapping(
                     "key.moemusic.open_gui",
@@ -93,6 +95,7 @@ object MoeMusicClientKeyBindingRegistry {
                 )
             ),
         )
+    }
 }
 
 private val logger = LoggerFactory.getLogger("MoeMusic/Client")

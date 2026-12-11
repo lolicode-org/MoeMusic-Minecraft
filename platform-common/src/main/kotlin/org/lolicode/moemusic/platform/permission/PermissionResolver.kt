@@ -5,6 +5,7 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.server.permissions.Permission
 import net.minecraft.server.permissions.PermissionLevel
 import org.lolicode.moemusic.core.permission.PermissionNodes
+import java.util.function.Predicate
 
 /**
  * Optional platform hook for advanced permission providers such as fabric-permissions-api.
@@ -16,6 +17,22 @@ interface AdvancedPermissionChecker {
     fun hasPermission(source: CommandSourceStack, permission: String, fallbackLevel: PermissionLevel?): Boolean
 
     fun hasPermission(player: ServerPlayer, permission: String, fallbackLevel: PermissionLevel?): Boolean
+}
+
+/**
+ * Optional loader hook for creating Brigadier `.requires(...)` predicates compatible with
+ * Minecraft 26.4's `CommandBox` validation.
+ *
+ * Minecraft 26.4 rejects raw [Predicate] lambdas in command trees at world load time.
+ * Loaders that extend `CommandBox` (such as Fabric's `fabric-permission-api-v1`
+ * `PermissionPredicates`) can install a factory here to retain dynamic per-player command
+ * visibility; loaders without such a hook leave this unset so command nodes use vanilla's
+ * default always-pass predicate while execution handlers enforce [PermissionResolver.hasPermission].
+ */
+interface CommandRequirementFactory {
+    fun requirePermission(permission: PermissionNodes.Node): Predicate<CommandSourceStack>
+
+    fun requireSkipPermission(): Predicate<CommandSourceStack>
 }
 
 /**
@@ -31,9 +48,22 @@ object PermissionResolver {
     @Volatile
     private var advancedChecker: AdvancedPermissionChecker? = null
 
+    @Volatile
+    private var commandRequirementFactory: CommandRequirementFactory? = null
+
     fun installAdvancedChecker(checker: AdvancedPermissionChecker?) {
         advancedChecker = checker
     }
+
+    fun installCommandRequirementFactory(factory: CommandRequirementFactory?) {
+        commandRequirementFactory = factory
+    }
+
+    internal fun commandRequirement(permission: PermissionNodes.Node): Predicate<CommandSourceStack>? =
+        commandRequirementFactory?.requirePermission(permission)
+
+    internal fun skipCommandRequirement(): Predicate<CommandSourceStack>? =
+        commandRequirementFactory?.requireSkipPermission()
 
     internal fun hasPermission(player: ServerPlayer, permission: PermissionNodes.Node): Boolean =
         hasPermission(player, permission.id, permission.defaultLevel())

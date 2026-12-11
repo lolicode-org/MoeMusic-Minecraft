@@ -1063,7 +1063,9 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
     // Rendering
     // -------------------------------------------------------------------------
 
-    override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
+    override fun extractRenderState(context: GuiGraphicsExtractor) {
+        val mouseX = context.mouseX()
+        val mouseY = context.mouseY()
         context.fill(margin, contentY - 1, width - margin, height - margin, panelBg)
 
         Tab.entries.forEachIndexed { i, tab ->
@@ -1086,7 +1088,7 @@ class MusicPlayerScreen : Screen(TITLE), ClientPlaybackHandler.GuiListener {
 
         renderRowActionMenuBackground(context)
 
-        super.extractRenderState(context, mouseX, mouseY, delta)
+        super.extractRenderState(context)
     }
 
     // -------------------------------------------------------------------------

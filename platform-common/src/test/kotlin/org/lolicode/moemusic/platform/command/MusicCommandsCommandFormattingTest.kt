@@ -1,25 +1,43 @@
 package org.lolicode.moemusic.platform.command
 
 import com.mojang.brigadier.suggestion.SuggestionsBuilder
+import net.minecraft.SharedConstants
+import net.minecraft.commands.Commands
+import net.minecraft.server.Bootstrap
 import org.lolicode.moemusic.api.*
 import org.lolicode.moemusic.api.model.*
 import org.lolicode.moemusic.core.config.ModConfigManager
 import org.lolicode.moemusic.core.i18n.Localization
 import org.lolicode.moemusic.core.plugin.PluginManager
 import org.lolicode.moemusic.core.session.UserSessionRegistry
+import org.lolicode.moemusic.platform.permission.PermissionResolver
 import java.nio.file.Files
 import java.util.*
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class MusicCommandsCommandFormattingTest {
 
     @AfterTest
     fun clearSessionRegistry() {
+        PermissionResolver.installCommandRequirementFactory(null)
         UserSessionRegistry.clear()
         Localization.clear()
         ModConfigManager.load(Files.createTempDirectory("moemusic-command-formatting-reset"))
+    }
+
+    @Test
+    fun `registered command tree converts to 26_4 SuggestionBox, ParseBox, and JSON report without error`() {
+        SharedConstants.tryDetectVersion()
+        Bootstrap.bootStrap()
+        PermissionResolver.installCommandRequirementFactory(null)
+
+        val commands = Commands(MusicCommands::register)
+        val report = commands.suggestionBox().dumpReport().asJsonObject
+        val children = report.getAsJsonObject("children")
+        assertTrue(children.has("music"), "Expected serialized command report to contain root 'music' node")
     }
 
     @Test

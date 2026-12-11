@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.fabricmc.loader.api.FabricLoader
+import net.minecraft.client.KeyMapping
 import net.minecraft.resources.Identifier
 import org.lolicode.moemusic.MoeMusic
 import org.lolicode.moemusic.MoeMusicFabricBuildInfo
@@ -61,7 +62,10 @@ object MoeMusicClient : ClientModInitializer {
             NowPlayingHud::extractRenderState,
         )
 
-        keyBindings = MoeMusicClientKeyBindingRegistry.register(KeyMappingHelper::registerKeyMapping)
+        keyBindings = MoeMusicClientKeyBindingRegistry.register(
+            registerCategory = KeyMapping.Category::register,
+            registerKeyMapping = KeyMappingHelper::registerKeyMapping,
+        )
 
         // On JOIN: send the initial client hello/state, restart any needed sync loop,
         // and show the shortcut tip once.

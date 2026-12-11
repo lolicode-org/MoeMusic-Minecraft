@@ -57,7 +57,9 @@ internal class ConfigScreenSubtitleWidget(
         }
     }
 
-    override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
+    override fun extractRenderState(context: GuiGraphicsExtractor) {
+        val mouseX = context.mouseX()
+        val mouseY = context.mouseY()
         val minecraft = Minecraft.getInstance()
         val font = minecraft.font
         val screenWidth = screen.width

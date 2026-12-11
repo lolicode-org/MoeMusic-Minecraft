@@ -4,8 +4,6 @@ import org.lolicode.moemusic.platform.text.McText
 
 import com.mojang.brigadier.CommandDispatcher
 import com.mojang.brigadier.StringReader
-import com.mojang.brigadier.arguments.IntegerArgumentType
-import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import com.mojang.brigadier.suggestion.Suggestions
@@ -16,8 +14,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
+import net.minecraft.commands.arguments.IntegerArgument
+import net.minecraft.commands.arguments.StringArgument
 import net.minecraft.commands.arguments.selector.EntitySelectorParser
+import net.minecraft.commands.suggestions.SuggestionContext
+import net.minecraft.commands.suggestions.SuggestionProviders
+import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.server.permissions.Permission
+import net.minecraft.server.permissions.PermissionLevel
 import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
@@ -90,9 +95,9 @@ object MusicCommands {
         dispatcher.register(
             Commands.literal("music")
                 .then(
-                    Commands.argument("linkOrId", StringArgumentType.greedyString())
+                    Commands.argument("linkOrId", StringArgument.greedyString())
                         .executes { ctx ->
-                            cmdAdd(ctx.source, StringArgumentType.getString(ctx, "linkOrId"), TrackAddMode.NORMAL)
+                            cmdAdd(ctx.source, StringArgument.getString(ctx, "linkOrId"), TrackAddMode.NORMAL)
                         }
                 )
                 .then(addCommandNode())
@@ -104,7 +109,7 @@ object MusicCommands {
                 // /music pause
                 .then(
                     Commands.literal("pause")
-                        .requires(requiresPermission(PermissionNodes.PLAYBACK_CONTROL))
+                        .requiresPermission(PermissionNodes.PLAYBACK_CONTROL)
                         .executes { ctx ->
                             cmdPlaybackControl(ctx.source, PlaybackAction.PAUSE, LocalizedText.key("action.moemusic.playback.paused"))
                         }
@@ -112,7 +117,7 @@ object MusicCommands {
                 // /music resume
                 .then(
                     Commands.literal("resume")
-                        .requires(requiresPermission(PermissionNodes.PLAYBACK_CONTROL))
+                        .requiresPermission(PermissionNodes.PLAYBACK_CONTROL)
                         .executes { ctx ->
                             cmdPlaybackControl(ctx.source, PlaybackAction.RESUME, LocalizedText.key("action.moemusic.playback.resumed"))
                         }
@@ -120,18 +125,18 @@ object MusicCommands {
                 // /music skip, /music next
                 .then(
                     Commands.literal("skip")
-                        .requires(requiresSkipPermission())
+                        .requiresSkipPermission()
                         .executes { ctx -> cmdSkip(ctx.source) }
                 )
                 .then(
                     Commands.literal("next")
-                        .requires(requiresSkipPermission())
+                        .requiresSkipPermission()
                         .executes { ctx -> cmdSkip(ctx.source) }
                 )
                 // /music stop
                 .then(
                     Commands.literal("stop")
-                        .requires(requiresPermission(PermissionNodes.PLAYBACK_CONTROL))
+                        .requiresPermission(PermissionNodes.PLAYBACK_CONTROL)
                         .executes { ctx ->
                             cmdPlaybackControl(ctx.source, PlaybackAction.STOP, LocalizedText.key("action.moemusic.playback.stopped"))
                         }
@@ -139,57 +144,57 @@ object MusicCommands {
                 // /music queue, /music list
                 .then(
                     Commands.literal("queue")
-                        .requires(requiresPermission(PermissionNodes.QUEUE_VIEW))
+                        .requiresPermission(PermissionNodes.QUEUE_VIEW)
                         .then(clearCommandNode())
                         .then(
                             Commands.literal("--page")
                                 .then(
-                                    Commands.argument("page", IntegerArgumentType.integer(1))
-                                        .executes { ctx -> cmdQueue(ctx.source, IntegerArgumentType.getInteger(ctx, "page")) }
+                                    Commands.argument("page", IntegerArgument.integer(1))
+                                        .executes { ctx -> cmdQueue(ctx.source, IntegerArgument.getInteger(ctx, "page")) }
                                 )
                         )
                         .then(
-                            Commands.argument("page", IntegerArgumentType.integer(1))
-                                .executes { ctx -> cmdQueue(ctx.source, IntegerArgumentType.getInteger(ctx, "page")) }
+                            Commands.argument("page", IntegerArgument.integer(1))
+                                .executes { ctx -> cmdQueue(ctx.source, IntegerArgument.getInteger(ctx, "page")) }
                         )
                         .executes { ctx -> cmdQueue(ctx.source, 1) }
                 )
                 .then(
                     Commands.literal("list")
-                        .requires(requiresPermission(PermissionNodes.QUEUE_VIEW))
+                        .requiresPermission(PermissionNodes.QUEUE_VIEW)
                         .then(clearCommandNode())
                         .then(
                             Commands.literal("--page")
                                 .then(
-                                    Commands.argument("page", IntegerArgumentType.integer(1))
-                                        .executes { ctx -> cmdQueue(ctx.source, IntegerArgumentType.getInteger(ctx, "page")) }
+                                    Commands.argument("page", IntegerArgument.integer(1))
+                                        .executes { ctx -> cmdQueue(ctx.source, IntegerArgument.getInteger(ctx, "page")) }
                                 )
                         )
                         .then(
-                            Commands.argument("page", IntegerArgumentType.integer(1))
-                                .executes { ctx -> cmdQueue(ctx.source, IntegerArgumentType.getInteger(ctx, "page")) }
+                            Commands.argument("page", IntegerArgument.integer(1))
+                                .executes { ctx -> cmdQueue(ctx.source, IntegerArgument.getInteger(ctx, "page")) }
                         )
                         .executes { ctx -> cmdQueue(ctx.source, 1) }
                 )
                 .then(
                     Commands.literal("choices")
-                        .requires(requiresPermission(PermissionNodes.SUBMIT))
+                        .requiresPermission(PermissionNodes.SUBMIT)
                         .then(
-                            Commands.argument("sessionId", StringArgumentType.string())
+                            Commands.argument("sessionId", StringArgument.string())
                                 .then(
-                                    Commands.argument("page", IntegerArgumentType.integer(1))
+                                    Commands.argument("page", IntegerArgument.integer(1))
                                         .executes { ctx ->
                                             cmdChoices(
                                                 ctx.source,
-                                                StringArgumentType.getString(ctx, "sessionId"),
-                                                IntegerArgumentType.getInteger(ctx, "page"),
+                                                StringArgument.getString(ctx, "sessionId"),
+                                                IntegerArgument.getInteger(ctx, "page"),
                                             )
                                         }
                                 )
                                 .executes { ctx ->
                                     cmdChoices(
                                         ctx.source,
-                                        StringArgumentType.getString(ctx, "sessionId"),
+                                        StringArgument.getString(ctx, "sessionId"),
                                         1,
                                     )
                                 }
@@ -207,69 +212,69 @@ object MusicCommands {
 
     private fun addCommandNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("add")
-            .requires(requiresPermission(PermissionNodes.SUBMIT))
+            .requiresPermission(PermissionNodes.SUBMIT)
             .then(
-                Commands.argument("linkOrId", StringArgumentType.greedyString())
+                Commands.argument("linkOrId", StringArgument.greedyString())
                     .executes { ctx ->
-                        cmdAdd(ctx.source, StringArgumentType.getString(ctx, "linkOrId"), TrackAddMode.NORMAL)
+                        cmdAdd(ctx.source, StringArgument.getString(ctx, "linkOrId"), TrackAddMode.NORMAL)
                     }
             )
             .then(
                 Commands.literal("--skip-autoplay")
-                    .requires(requiresPermission(PermissionNodes.SUBMIT_SKIP_AUTOPLAY))
+                    .requiresPermission(PermissionNodes.SUBMIT_SKIP_AUTOPLAY)
                     .then(
-                        Commands.argument("linkOrId", StringArgumentType.greedyString())
+                        Commands.argument("linkOrId", StringArgument.greedyString())
                             .executes { ctx ->
-                                cmdAdd(ctx.source, StringArgumentType.getString(ctx, "linkOrId"), TrackAddMode.SKIP_AUTOPLAY)
+                                cmdAdd(ctx.source, StringArgument.getString(ctx, "linkOrId"), TrackAddMode.SKIP_AUTOPLAY)
                             }
                     )
             )
             .then(
                 Commands.literal("--now")
-                    .requires(requiresPermission(PermissionNodes.QUEUE_CONTROL))
+                    .requiresPermission(PermissionNodes.QUEUE_CONTROL)
                     .then(
-                        Commands.argument("linkOrId", StringArgumentType.greedyString())
+                        Commands.argument("linkOrId", StringArgument.greedyString())
                             .executes { ctx ->
-                                cmdAdd(ctx.source, StringArgumentType.getString(ctx, "linkOrId"), TrackAddMode.PLAY_NOW)
+                                cmdAdd(ctx.source, StringArgument.getString(ctx, "linkOrId"), TrackAddMode.PLAY_NOW)
                             }
                     )
             )
 
     private fun addByIdCommandNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("addById")
-            .requires(requiresPermission(PermissionNodes.SUBMIT))
+            .requiresPermission(PermissionNodes.SUBMIT)
             .then(
                 sourceIdArgument()
                     .then(
-                        Commands.argument("trackId", StringArgumentType.string())
+                        Commands.argument("trackId", StringArgument.string())
                             .executes { ctx ->
                                 cmdAddById(
                                     source = ctx.source,
-                                    sourceId = StringArgumentType.getString(ctx, "source"),
-                                    trackId = StringArgumentType.getString(ctx, "trackId"),
+                                    sourceId = StringArgument.getString(ctx, "source"),
+                                    trackId = StringArgument.getString(ctx, "trackId"),
                                     mode = TrackAddMode.NORMAL,
                                 )
                             }
                             .then(
                                 Commands.literal("--skip-autoplay")
-                                    .requires(requiresPermission(PermissionNodes.SUBMIT_SKIP_AUTOPLAY))
+                                    .requiresPermission(PermissionNodes.SUBMIT_SKIP_AUTOPLAY)
                                     .executes { ctx ->
                                         cmdAddById(
                                             source = ctx.source,
-                                            sourceId = StringArgumentType.getString(ctx, "source"),
-                                            trackId = StringArgumentType.getString(ctx, "trackId"),
+                                            sourceId = StringArgument.getString(ctx, "source"),
+                                            trackId = StringArgument.getString(ctx, "trackId"),
                                             mode = TrackAddMode.SKIP_AUTOPLAY,
                                         )
                                     }
                             )
                             .then(
                                 Commands.literal("--now")
-                                    .requires(requiresPermission(PermissionNodes.QUEUE_CONTROL))
+                                    .requiresPermission(PermissionNodes.QUEUE_CONTROL)
                                     .executes { ctx ->
                                         cmdAddById(
                                             source = ctx.source,
-                                            sourceId = StringArgumentType.getString(ctx, "source"),
-                                            trackId = StringArgumentType.getString(ctx, "trackId"),
+                                            sourceId = StringArgument.getString(ctx, "source"),
+                                            trackId = StringArgument.getString(ctx, "trackId"),
                                             mode = TrackAddMode.PLAY_NOW,
                                         )
                                     }
@@ -279,9 +284,9 @@ object MusicCommands {
 
     private fun searchCommandNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("search")
-            .requires(requiresPermission(PermissionNodes.SEARCH))
+            .requiresPermission(PermissionNodes.SEARCH)
             .then(
-                Commands.argument("query", StringArgumentType.greedyString())
+                Commands.argument("query", StringArgument.greedyString())
                     .executes { ctx -> executeSearch(ctx) }
             )
             .then(
@@ -289,25 +294,25 @@ object MusicCommands {
                     .then(
                         sourceIdArgument(searchableOnly = true)
                             .then(
-                                Commands.argument("query", StringArgumentType.greedyString())
+                                Commands.argument("query", StringArgument.greedyString())
                                     .executes { ctx ->
                                         executeSearch(
                                             ctx,
-                                            sourceId = StringArgumentType.getString(ctx, "source"),
+                                            sourceId = StringArgument.getString(ctx, "source"),
                                         )
                                     }
                             )
                             .then(
                                 Commands.literal("--page")
                                     .then(
-                                        Commands.argument("page", IntegerArgumentType.integer(1))
+                                        Commands.argument("page", IntegerArgument.integer(1))
                                             .then(
-                                                Commands.argument("query", StringArgumentType.greedyString())
+                                                Commands.argument("query", StringArgument.greedyString())
                                                     .executes { ctx ->
                                                         executeSearch(
                                                             ctx,
-                                                            sourceId = StringArgumentType.getString(ctx, "source"),
-                                                            page = IntegerArgumentType.getInteger(ctx, "page"),
+                                                            sourceId = StringArgument.getString(ctx, "source"),
+                                                            page = IntegerArgument.getInteger(ctx, "page"),
                                                         )
                                                     }
                                             )
@@ -318,13 +323,13 @@ object MusicCommands {
             .then(
                 Commands.literal("--page")
                     .then(
-                        Commands.argument("page", IntegerArgumentType.integer(1))
+                        Commands.argument("page", IntegerArgument.integer(1))
                             .then(
-                                Commands.argument("query", StringArgumentType.greedyString())
+                                Commands.argument("query", StringArgument.greedyString())
                                     .executes { ctx ->
                                         executeSearch(
                                             ctx,
-                                            page = IntegerArgumentType.getInteger(ctx, "page"),
+                                            page = IntegerArgument.getInteger(ctx, "page"),
                                         )
                                     }
                             )
@@ -333,12 +338,12 @@ object MusicCommands {
                                     .then(
                                         sourceIdArgument(searchableOnly = true)
                                             .then(
-                                                Commands.argument("query", StringArgumentType.greedyString())
+                                                Commands.argument("query", StringArgument.greedyString())
                                                     .executes { ctx ->
                                                         executeSearch(
                                                             ctx,
-                                                            sourceId = StringArgumentType.getString(ctx, "source"),
-                                                            page = IntegerArgumentType.getInteger(ctx, "page"),
+                                                            sourceId = StringArgument.getString(ctx, "source"),
+                                                            page = IntegerArgument.getInteger(ctx, "page"),
                                                         )
                                                     }
                                             )
@@ -353,46 +358,46 @@ object MusicCommands {
         page: Int = 1,
     ): Int = cmdSearch(
         source = ctx.source,
-        queryText = StringArgumentType.getString(ctx, "query"),
+        queryText = StringArgument.getString(ctx, "query"),
         sourceId = sourceId,
         page = page,
     )
 
     private fun selectionCommandNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("select")
-            .requires(requiresPermission(PermissionNodes.SUBMIT))
+            .requiresPermission(PermissionNodes.SUBMIT)
             .then(
                 sourceIdArgument()
                     .then(
-                        Commands.argument("choiceId", StringArgumentType.string())
+                        Commands.argument("choiceId", StringArgument.string())
                             .executes { ctx ->
                                 cmdSelect(
                                     source = ctx.source,
-                                    sourceId = StringArgumentType.getString(ctx, "source"),
-                                    selectionId = StringArgumentType.getString(ctx, "choiceId"),
+                                    sourceId = StringArgument.getString(ctx, "source"),
+                                    selectionId = StringArgument.getString(ctx, "choiceId"),
                                     mode = TrackAddMode.NORMAL,
                                 )
                             }
                             .then(
                                 Commands.literal("--skip-autoplay")
-                                    .requires(requiresPermission(PermissionNodes.SUBMIT_SKIP_AUTOPLAY))
+                                    .requiresPermission(PermissionNodes.SUBMIT_SKIP_AUTOPLAY)
                                     .executes { ctx ->
                                         cmdSelect(
                                             source = ctx.source,
-                                            sourceId = StringArgumentType.getString(ctx, "source"),
-                                            selectionId = StringArgumentType.getString(ctx, "choiceId"),
+                                            sourceId = StringArgument.getString(ctx, "source"),
+                                            selectionId = StringArgument.getString(ctx, "choiceId"),
                                             mode = TrackAddMode.SKIP_AUTOPLAY,
                                         )
                                     }
                             )
                             .then(
                                 Commands.literal("--now")
-                                    .requires(requiresPermission(PermissionNodes.QUEUE_CONTROL))
+                                    .requiresPermission(PermissionNodes.QUEUE_CONTROL)
                                     .executes { ctx ->
                                         cmdSelect(
                                             source = ctx.source,
-                                            sourceId = StringArgumentType.getString(ctx, "source"),
-                                            selectionId = StringArgumentType.getString(ctx, "choiceId"),
+                                            sourceId = StringArgument.getString(ctx, "source"),
+                                            selectionId = StringArgument.getString(ctx, "choiceId"),
                                             mode = TrackAddMode.PLAY_NOW,
                                         )
                                     }
@@ -404,28 +409,28 @@ object MusicCommands {
         Commands.literal("reload")
             .then(
                 Commands.literal("all")
-                    .requires(requiresPermission(PermissionNodes.CONFIG_RELOAD))
+                    .requiresPermission(PermissionNodes.CONFIG_RELOAD)
                     .executes { ctx -> cmdReloadAll(ctx.source) }
             )
             .then(
                 Commands.literal("filter")
-                    .requires(requiresPermission(PermissionNodes.CONTENT_FILTER_MANAGE))
+                    .requiresPermission(PermissionNodes.CONTENT_FILTER_MANAGE)
                     .executes { ctx -> cmdFilterReload(ctx.source) }
             )
             .then(
                 Commands.literal("autoplay")
-                    .requires(requiresPermission(PermissionNodes.AUTOPLAY_REFRESH))
+                    .requiresPermission(PermissionNodes.AUTOPLAY_REFRESH)
                     .executes { ctx -> cmdReloadAutoplay(ctx.source) }
             )
 
     private fun systemCommandNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("system")
-            .requires(requiresPermission(PermissionNodes.SYSTEM_INFO))
+            .requiresPermission(PermissionNodes.SYSTEM_INFO)
             .executes { ctx -> cmdSystem(ctx.source) }
 
     private fun filterCommandNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("filter")
-            .requires(requiresPermission(PermissionNodes.CONTENT_FILTER_MANAGE))
+            .requiresPermission(PermissionNodes.CONTENT_FILTER_MANAGE)
             .then(filterTrackCommandNode())
             .then(filterArtistCommandNode())
 
@@ -443,25 +448,25 @@ object MusicCommands {
             .then(
                 sourceIdArgument()
                     .then(
-                        Commands.argument("trackId", StringArgumentType.string())
+                        Commands.argument("trackId", StringArgument.string())
                             .executes { ctx ->
                                 cmdFilterTrack(
                                     source = ctx.source,
                                     action = action,
-                                    sourceId = StringArgumentType.getString(ctx, "source"),
-                                    trackId = StringArgumentType.getString(ctx, "trackId"),
+                                    sourceId = StringArgument.getString(ctx, "source"),
+                                    trackId = StringArgument.getString(ctx, "trackId"),
                                     note = null,
                                 )
                             }
                             .then(
-                                Commands.argument("note", StringArgumentType.greedyString())
+                                Commands.argument("note", StringArgument.greedyString())
                                     .executes { ctx ->
                                         cmdFilterTrack(
                                             source = ctx.source,
                                             action = action,
-                                            sourceId = StringArgumentType.getString(ctx, "source"),
-                                            trackId = StringArgumentType.getString(ctx, "trackId"),
-                                            note = StringArgumentType.getString(ctx, "note"),
+                                            sourceId = StringArgument.getString(ctx, "source"),
+                                            trackId = StringArgument.getString(ctx, "trackId"),
+                                            note = StringArgument.getString(ctx, "note"),
                                         )
                                     }
                             )
@@ -470,24 +475,24 @@ object MusicCommands {
 
     private fun removeCommandNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("remove")
-            .requires(requiresPermission(PermissionNodes.QUEUE_VIEW))
+            .requiresPermission(PermissionNodes.QUEUE_VIEW)
             .then(
-                Commands.argument("index", IntegerArgumentType.integer(1))
+                Commands.argument("index", IntegerArgument.integer(1))
                     .executes { ctx ->
                         cmdQueueRemoveByIndex(
                             source = ctx.source,
-                            index = IntegerArgumentType.getInteger(ctx, "index"),
+                            index = IntegerArgument.getInteger(ctx, "index"),
                         )
                     }
             )
             .then(
                 Commands.literal("--entry")
                     .then(
-                        Commands.argument("entryId", StringArgumentType.string())
+                        Commands.argument("entryId", StringArgument.string())
                             .executes { ctx ->
                                 cmdQueueRemoveByEntry(
                                     source = ctx.source,
-                                    entryId = StringArgumentType.getString(ctx, "entryId"),
+                                    entryId = StringArgument.getString(ctx, "entryId"),
                                 )
                             }
                     )
@@ -495,12 +500,12 @@ object MusicCommands {
             .then(
                 sourceIdArgument()
                     .then(
-                        Commands.argument("trackId", StringArgumentType.string())
+                        Commands.argument("trackId", StringArgument.string())
                             .executes { ctx ->
                                 cmdQueueRemove(
                                     source = ctx.source,
-                                    sourceId = StringArgumentType.getString(ctx, "source"),
-                                    trackId = StringArgumentType.getString(ctx, "trackId"),
+                                    sourceId = StringArgument.getString(ctx, "source"),
+                                    trackId = StringArgument.getString(ctx, "trackId"),
                                 )
                             }
                     )
@@ -508,10 +513,10 @@ object MusicCommands {
 
     private fun clearCommandNode(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("clear")
-            .requires(requiresPermission(PermissionNodes.QUEUE_VIEW))
+            .requiresPermission(PermissionNodes.QUEUE_VIEW)
             .then(
                 Commands.literal("--all")
-                    .requires(requiresPermission(PermissionNodes.QUEUE_CONTROL))
+                    .requiresPermission(PermissionNodes.QUEUE_CONTROL)
                     .executes { ctx -> cmdQueueClearAll(ctx.source) }
             )
             .then(
@@ -519,10 +524,14 @@ object MusicCommands {
                     .executes { ctx -> cmdQueueClearSelf(ctx.source) }
             )
             .then(
-                Commands.argument("target", StringArgumentType.string())
-                    .suggests { ctx, builder -> suggestQueueUsers(ctx.source, builder) }
+                Commands.argument("target", StringArgument.string())
+                    .suggests(
+                        SuggestionProviders.serverOnly { server, ctx, builder ->
+                            suggestQueueUsers(server, ctx.source, builder)
+                        }
+                    )
                     .executes { ctx ->
-                        cmdQueueClearTarget(ctx.source, StringArgumentType.getString(ctx, "target"))
+                        cmdQueueClearTarget(ctx.source, StringArgument.getString(ctx, "target"))
                     }
             )
             .executes { ctx -> cmdQueueClearSelf(ctx.source) }
@@ -541,25 +550,25 @@ object MusicCommands {
             .then(
                 sourceIdArgument()
                     .then(
-                        Commands.argument("artistId", StringArgumentType.string())
+                        Commands.argument("artistId", StringArgument.string())
                             .executes { ctx ->
                                 cmdFilterArtist(
                                     source = ctx.source,
                                     action = action,
-                                    sourceId = StringArgumentType.getString(ctx, "source"),
-                                    artistId = StringArgumentType.getString(ctx, "artistId"),
+                                    sourceId = StringArgument.getString(ctx, "source"),
+                                    artistId = StringArgument.getString(ctx, "artistId"),
                                     note = null,
                                 )
                             }
                             .then(
-                                Commands.argument("note", StringArgumentType.greedyString())
+                                Commands.argument("note", StringArgument.greedyString())
                                     .executes { ctx ->
                                         cmdFilterArtist(
                                             source = ctx.source,
                                             action = action,
-                                            sourceId = StringArgumentType.getString(ctx, "source"),
-                                            artistId = StringArgumentType.getString(ctx, "artistId"),
-                                            note = StringArgumentType.getString(ctx, "note"),
+                                            sourceId = StringArgument.getString(ctx, "source"),
+                                            artistId = StringArgument.getString(ctx, "artistId"),
+                                            note = StringArgument.getString(ctx, "note"),
                                         )
                                     }
                             )
@@ -567,6 +576,7 @@ object MusicCommands {
             )
 
     private fun cmdAdd(source: CommandSourceStack, linkOrId: String, mode: TrackAddMode): Int {
+        if (!ensureSubmitPermissions(source, mode)) return 0
         val trimmed = linkOrId.trim()
         if (trimmed.isEmpty()) {
             sendFailure(source, LocalizedText.key("error.moemusic.identifier.blank"))
@@ -612,6 +622,7 @@ object MusicCommands {
     }
 
     private fun cmdAddById(source: CommandSourceStack, sourceId: String, trackId: String, mode: TrackAddMode): Int {
+        if (!ensureSubmitPermissions(source, mode)) return 0
         if (trackId.isBlank()) {
             sendFailure(source, LocalizedText.key("error.moemusic.track_id.blank"))
             return 0
@@ -642,6 +653,7 @@ object MusicCommands {
     }
 
     private fun cmdSelect(source: CommandSourceStack, sourceId: String, selectionId: String, mode: TrackAddMode): Int {
+        if (!ensureSubmitPermissions(source, mode)) return 0
         if (selectionId.isBlank()) {
             sendFailure(source, LocalizedText.key("error.moemusic.selection.bad_request"))
             return 0
@@ -683,6 +695,7 @@ object MusicCommands {
     }
 
     private fun cmdQueue(source: CommandSourceStack, page: Int = 1): Int {
+        if (!ensurePermission(source, PermissionNodes.QUEUE_VIEW)) return 0
         val user = sourceUser(source)
         try {
             MoePlatform.rateLimitService.checkQueueRead(user)
@@ -728,6 +741,7 @@ object MusicCommands {
     }
 
     private fun cmdChoices(source: CommandSourceStack, sessionId: String, page: Int = 1): Int {
+        if (!ensurePermission(source, PermissionNodes.SUBMIT)) return 0
         val user = sourceUser(source)
         try {
             MoePlatform.rateLimitService.checkSelection(user)
@@ -763,6 +777,7 @@ object MusicCommands {
     }
 
     private fun cmdQueueRemove(source: CommandSourceStack, sourceId: String, trackId: String): Int {
+        if (!ensurePermission(source, PermissionNodes.QUEUE_VIEW)) return 0
         val trimmedSourceId = sourceId.trim()
         val trimmedTrackId = trackId.trim()
         if (trimmedSourceId.isBlank() || trimmedTrackId.isBlank()) {
@@ -800,6 +815,7 @@ object MusicCommands {
     }
 
     private fun cmdQueueRemoveByEntry(source: CommandSourceStack, entryId: String): Int {
+        if (!ensurePermission(source, PermissionNodes.QUEUE_VIEW)) return 0
         val trimmedEntryId = entryId.trim()
         if (trimmedEntryId.isBlank()) {
             sendFailure(source, LocalizedText.key("error.moemusic.track.bad_request"))
@@ -837,6 +853,7 @@ object MusicCommands {
     }
 
     private fun cmdQueueRemoveByIndex(source: CommandSourceStack, index: Int): Int {
+        if (!ensurePermission(source, PermissionNodes.QUEUE_VIEW)) return 0
         val track = MoePlatform.queue.getQueuedTrack(index - 1)
         if (track == null) {
             sendFailure(source, LocalizedText.key("error.moemusic.queue.invalid_index"))
@@ -892,10 +909,22 @@ object MusicCommands {
         return if (single != null) listOf(single) else emptyList()
     }
 
-    private fun suggestQueueUsers(source: CommandSourceStack, builder: SuggestionsBuilder): CompletableFuture<Suggestions> {
+    private fun suggestQueueUsers(
+        server: MinecraftServer,
+        context: SuggestionContext,
+        builder: SuggestionsBuilder,
+    ): CompletableFuture<Suggestions> {
         val input = builder.remainingLowerCase
         val suggestions = LinkedHashSet<String>()
-        if (PermissionResolver.hasPermission(source, PermissionNodes.QUEUE_CONTROL)) {
+        val player = context.entity() as? ServerPlayer
+        val canControlQueue = if (player != null) {
+            PermissionResolver.hasPermission(player, PermissionNodes.QUEUE_CONTROL)
+        } else {
+            val level = PermissionNodes.QUEUE_CONTROL.defaultLevel()
+            level <= PermissionNodes.MAX_VANILLA_LEVEL &&
+                context.permissions().hasPermission(Permission.HasCommandLevel(PermissionLevel.byId(level)))
+        }
+        if (canControlQueue) {
             suggestions.add("--all")
             suggestions.add("@a")
             suggestions.add("@p")
@@ -903,8 +932,8 @@ object MusicCommands {
             suggestions.add("@s")
         }
         suggestions.add("--self")
-        source.server.playerList.players.forEach { player ->
-            suggestions.add(player.gameProfile.name)
+        server.playerList.players.forEach { onlinePlayer ->
+            suggestions.add(onlinePlayer.gameProfile.name)
         }
         runCatching { MoePlatform.queue.distinctSubmitterNames() }.getOrNull()?.let(suggestions::addAll)
         for (suggestion in suggestions) {
@@ -916,6 +945,7 @@ object MusicCommands {
     }
 
     private fun cmdQueueClearSelf(source: CommandSourceStack): Int {
+        if (!ensurePermission(source, PermissionNodes.QUEUE_VIEW)) return 0
         val requester = sourceUser(source)
         if (requester == null) {
             sendFailure(source, LocalizedText.key("error.moemusic.queue.clear_console_requires_target"))
@@ -940,11 +970,9 @@ object MusicCommands {
     }
 
     private fun cmdQueueClearAll(source: CommandSourceStack): Int {
+        if (!ensurePermission(source, PermissionNodes.QUEUE_VIEW)) return 0
+        if (!ensurePermission(source, PermissionNodes.QUEUE_CONTROL)) return 0
         val requester = sourceUser(source)
-        if (requester != null && !PermissionResolver.hasPermission(source, PermissionNodes.QUEUE_CONTROL)) {
-            sendFailure(source, LocalizedText.key("error.moemusic.permission.queue_control"))
-            return 0
-        }
         val outcome = MoePlatform.userActionService.clearQueue(
             targetUserId = null,
             targetUserName = null,
@@ -964,6 +992,7 @@ object MusicCommands {
     }
 
     private fun cmdQueueClearTarget(source: CommandSourceStack, rawTarget: String): Int {
+        if (!ensurePermission(source, PermissionNodes.QUEUE_VIEW)) return 0
         val target = rawTarget.trim()
         if (target.isBlank()) {
             return cmdQueueClearSelf(source)
@@ -1043,6 +1072,7 @@ object MusicCommands {
     }
 
     private fun cmdFilterReload(source: CommandSourceStack): Int {
+        if (!ensurePermission(source, PermissionNodes.CONTENT_FILTER_MANAGE)) return 0
         return try {
             ContentFilterRuleEditor.reloadFromDisk(MoePlatform.configDir)
             sendSuccess(source, LocalizedText.key("action.moemusic.filter.reloaded"))
@@ -1059,6 +1089,7 @@ object MusicCommands {
     }
 
     private fun cmdReloadAll(source: CommandSourceStack): Int {
+        if (!ensurePermission(source, PermissionNodes.CONFIG_RELOAD)) return 0
         val report = try {
             MoePlatform.reloadServerConfigFromDisk()
         } catch (e: IllegalStateException) {
@@ -1101,6 +1132,7 @@ object MusicCommands {
     }
 
     private fun cmdReloadAutoplay(source: CommandSourceStack): Int {
+        if (!ensurePermission(source, PermissionNodes.AUTOPLAY_REFRESH)) return 0
         return try {
             MoePlatform.refreshAutoplayRuntime()
             sendSuccess(source, LocalizedText.key("action.moemusic.reload.autoplay_reloaded"))
@@ -1113,6 +1145,7 @@ object MusicCommands {
     }
 
     private fun cmdSystem(source: CommandSourceStack): Int {
+        if (!ensurePermission(source, PermissionNodes.SYSTEM_INFO)) return 0
         val plugins = PluginManager.plugins.sortedBy { it.id.lowercase(Locale.ROOT) }
         val musicSources = PluginManager.musicSourceSnapshot().sortedBy { it.id.lowercase(Locale.ROOT) }
         val runtimeInfo = MoePlatform.runtimeInfo
@@ -1188,6 +1221,7 @@ object MusicCommands {
         trackId: String,
         note: String?,
     ): Int {
+        if (!ensurePermission(source, PermissionNodes.CONTENT_FILTER_MANAGE)) return 0
         val trimmedTrackId = trackId.trim()
         if (sourceId.isBlank() || trimmedTrackId.isBlank()) {
             sendFailure(source, LocalizedText.key("error.moemusic.track.bad_request"))
@@ -1216,6 +1250,7 @@ object MusicCommands {
         artistId: String,
         note: String?,
     ): Int {
+        if (!ensurePermission(source, PermissionNodes.CONTENT_FILTER_MANAGE)) return 0
         val trimmedArtistId = artistId.trim()
         if (sourceId.isBlank() || trimmedArtistId.isBlank()) {
             sendFailure(source, LocalizedText.key("error.moemusic.track.bad_request"))
@@ -1227,6 +1262,7 @@ object MusicCommands {
     }
 
     private fun cmdSkip(source: CommandSourceStack): Int {
+        if (!ensureSkipPermission(source)) return 0
         val outcome = try {
             MoePlatform.userActionService.controlPlayback(
                 action = PlaybackAction.SKIP,
@@ -1251,6 +1287,7 @@ object MusicCommands {
         action: PlaybackAction,
         successMessage: LocalizedText,
     ): Int {
+        if (!ensurePermission(source, PermissionNodes.PLAYBACK_CONTROL)) return 0
         val outcome = try {
             MoePlatform.userActionService.controlPlayback(
                 action = action,
@@ -1276,6 +1313,7 @@ object MusicCommands {
         sourceId: String? = null,
         page: Int = 1,
     ): Int {
+        if (!ensurePermission(source, PermissionNodes.SEARCH)) return 0
         if (PluginManager.musicSources.none { it is SearchableMusicSource }) {
             sendFailure(source, LocalizedText.key("error.moemusic.search.no_sources"))
             return 0
@@ -1368,18 +1406,50 @@ object MusicCommands {
     // Helpers
     // -------------------------------------------------------------------------
 
-    private fun requiresPermission(permission: PermissionNodes.Node): (CommandSourceStack) -> Boolean = { source ->
-        PermissionResolver.hasPermission(source, permission)
+    private fun LiteralArgumentBuilder<CommandSourceStack>.requiresPermission(
+        permission: PermissionNodes.Node,
+    ): LiteralArgumentBuilder<CommandSourceStack> {
+        PermissionResolver.commandRequirement(permission)?.let { requires(it) }
+        return this
     }
 
-    private fun requiresSkipPermission(): (CommandSourceStack) -> Boolean = { source ->
-        PermissionResolver.hasPermission(source, PermissionNodes.QUEUE_CONTROL) ||
-            (source.player != null && PermissionResolver.hasPermission(source, PermissionNodes.VOTE))
+    private fun LiteralArgumentBuilder<CommandSourceStack>.requiresSkipPermission(): LiteralArgumentBuilder<CommandSourceStack> {
+        PermissionResolver.skipCommandRequirement()?.let { requires(it) }
+        return this
+    }
+
+    private fun ensurePermission(source: CommandSourceStack, permission: PermissionNodes.Node): Boolean {
+        if (PermissionResolver.hasPermission(source, permission)) return true
+        sendFailure(source, permission.deniedMessage)
+        return false
+    }
+
+    private fun ensureSubmitPermissions(source: CommandSourceStack, mode: TrackAddMode): Boolean {
+        if (!ensurePermission(source, PermissionNodes.SUBMIT)) return false
+        return when (mode) {
+            TrackAddMode.NORMAL -> true
+            TrackAddMode.SKIP_AUTOPLAY -> ensurePermission(source, PermissionNodes.SUBMIT_SKIP_AUTOPLAY)
+            TrackAddMode.PLAY_NOW -> ensurePermission(source, PermissionNodes.QUEUE_CONTROL)
+        }
+    }
+
+    private fun ensureSkipPermission(source: CommandSourceStack): Boolean {
+        if (PermissionResolver.hasPermission(source, PermissionNodes.QUEUE_CONTROL)) return true
+        if (source.player != null && PermissionResolver.hasPermission(source, PermissionNodes.VOTE)) return true
+        sendFailure(
+            source,
+            if (source.player != null) PermissionNodes.VOTE.deniedMessage else PermissionNodes.QUEUE_CONTROL.deniedMessage,
+        )
+        return false
     }
 
     private fun sourceIdArgument(searchableOnly: Boolean = false) =
-        Commands.argument("source", StringArgumentType.string())
-            .suggests { _, builder -> suggestSourceIds(builder, searchableOnly) }
+        Commands.argument("source", StringArgument.string())
+            .suggests(
+                SuggestionProviders.serverOnly { _, _, builder ->
+                    suggestSourceIds(builder, searchableOnly)
+                }
+            )
 
     internal fun suggestSourceIds(
         builder: SuggestionsBuilder,

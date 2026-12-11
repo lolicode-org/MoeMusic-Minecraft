@@ -7,12 +7,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import net.minecraft.client.DeltaTracker
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.renderer.RenderPipelines
-import net.minecraft.client.renderer.texture.DynamicTexture
+import net.minecraft.client.gui.GuiPipeline
+import net.minecraft.client.renderer.texture.ExternalTextureProvider
+import net.minecraft.client.renderer.texture.TextureResources
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.util.ARGB
@@ -36,6 +36,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLConnection
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.ImageIO
 import javax.imageio.ImageReader
 import kotlin.math.PI
@@ -44,9 +45,14 @@ import kotlin.math.sqrt
 
 object NowPlayingHud {
 
+    private data class RegisteredTexture(
+        val id: Identifier,
+        val resources: TextureResources,
+    )
+
     private data class CoverTextures(
-        val square: Identifier,
-        val circular: Identifier,
+        val square: RegisteredTexture,
+        val circular: RegisteredTexture,
     )
 
     private data class CoverArtLimits(
@@ -69,6 +75,7 @@ object NowPlayingHud {
     private val logoTextureLock = Any()
     private val logoCircularCache = ConcurrentHashMap<String, Identifier>()
     private val logoCircularLoadFailures = ConcurrentHashMap.newKeySet<String>()
+    private val coverTextureSequence = AtomicLong(0L)
 
     @Volatile
     private var logoSquareTexture: Identifier? = null
@@ -84,7 +91,7 @@ object NowPlayingHud {
     private const val MOD_ID = "moemusic"
     private val MOD_LOGO_RESOURCE_ID = Identifier.fromNamespaceAndPath(MOD_ID, "icon.png")
 
-    fun extractRenderState(context: GuiGraphicsExtractor, tickCounter: DeltaTracker) {
+    fun extractRenderState(context: GuiGraphicsExtractor) {
         val mc = Minecraft.getInstance()
         if (mc.debugEntries.isOverlayVisible()) return
 
@@ -158,7 +165,7 @@ object NowPlayingHud {
             null
         }
         val textureId = downloadedCover
-            ?.let { if (config.circularCover) it.circular else it.square }
+            ?.let { if (config.circularCover) it.circular.id else it.square.id }
             ?: fallbackTexture
 
         if (textureId == null) {
@@ -178,7 +185,7 @@ object NowPlayingHud {
         }
 
         gfx.blit(
-            RenderPipelines.GUI_TEXTURED,
+            GuiPipeline.TEXTURED,
             textureId,
             layout.coverX,
             layout.coverY,
@@ -201,7 +208,7 @@ object NowPlayingHud {
         val shouldRotate = config.spinCover && ctx.state !is PlaybackState.Stopped
         if (!shouldRotate) {
             gfx.blit(
-                RenderPipelines.GUI_TEXTURED,
+                GuiPipeline.TEXTURED,
                 textureId,
                 layout.coverX,
                 layout.coverY,
@@ -224,7 +231,7 @@ object NowPlayingHud {
         pose.rotate(rotation)
         pose.translate(-centerX, -centerY)
         gfx.blit(
-            RenderPipelines.GUI_TEXTURED,
+            GuiPipeline.TEXTURED,
             textureId,
             layout.coverX,
             layout.coverY,
@@ -372,19 +379,19 @@ object NowPlayingHud {
 
             return try {
                 val source = loadModLogoImage()
-                val normalized = source.use { source ->
-                    createSquareCover(source, DEFAULT_PLACEHOLDER_TEXTURE_SIZE)
+                val normalized = source.use { sourceImage ->
+                    createSquareCover(sourceImage, DEFAULT_PLACEHOLDER_TEXTURE_SIZE)
                 }
                 val id = Identifier.fromNamespaceAndPath(MOD_ID, "cover/fallback_logo")
+                val resources = normalized.use { image ->
+                    TextureResources.from2dImage({ "$MOD_ID:cover/fallback_logo" }, image)
+                }
                 var registered = false
                 try {
-                    Minecraft.getInstance().textureManager.register(
-                        id,
-                        DynamicTexture({ "$MOD_ID:cover/fallback_logo" }, normalized),
-                    )
+                    Minecraft.getInstance().textureManager.registerProvider(id, ExternalTextureProvider(resources))
                     registered = true
                 } finally {
-                    if (!registered) normalized.close()
+                    if (!registered) resources.close()
                 }
                 logoSquareTexture = id
                 id
@@ -407,23 +414,23 @@ object NowPlayingHud {
 
             return try {
                 val source = loadModLogoImage()
-                val normalized = source.use { source ->
-                    createSquareCover(source, DEFAULT_PLACEHOLDER_TEXTURE_SIZE)
+                val normalized = source.use { sourceImage ->
+                    createSquareCover(sourceImage, DEFAULT_PLACEHOLDER_TEXTURE_SIZE)
                 }
-                val circular = normalized.use { normalized ->
-                    createCircularRecordCover(normalized, parseArgb(recordRingColorArgb), showCenterDot)
+                val circular = normalized.use { normalizedImage ->
+                    createCircularRecordCover(normalizedImage, parseArgb(recordRingColorArgb), showCenterDot)
                 }
                 val safeKey = cacheKey.hashCode().toUInt().toString(16)
                 val id = Identifier.fromNamespaceAndPath(MOD_ID, "cover/fallback_logo_record_$safeKey")
+                val resources = circular.use { image ->
+                    TextureResources.from2dImage({ "$MOD_ID:cover/fallback_logo_record_$safeKey" }, image)
+                }
                 var registered = false
                 try {
-                    Minecraft.getInstance().textureManager.register(
-                        id,
-                        DynamicTexture({ "$MOD_ID:cover/fallback_logo_record_$safeKey" }, circular),
-                    )
+                    Minecraft.getInstance().textureManager.registerProvider(id, ExternalTextureProvider(resources))
                     registered = true
                 } finally {
-                    if (!registered) circular.close()
+                    if (!registered) resources.close()
                 }
                 logoCircularCache[cacheKey] = id
                 id
@@ -462,41 +469,67 @@ object NowPlayingHud {
         downloadScope.launch {
             try {
                 val limits = currentCoverArtLimits()
-                val sourceImage = loadCoverImage(url, limits)
-                val normalized = createSquareCover(sourceImage, limits.maxTextureSize)
-                sourceImage.close()
-                val circular = createCircularRecordCover(normalized, parseArgb(recordRingColorArgb), showCenterDot)
+                val normalized = loadCoverImage(url, limits).use { sourceImage ->
+                    createSquareCover(sourceImage, limits.maxTextureSize)
+                }
+                val circular = try {
+                    createCircularRecordCover(normalized, parseArgb(recordRingColorArgb), showCenterDot)
+                } catch (e: Exception) {
+                    normalized.close()
+                    throw e
+                }
                 Minecraft.getInstance().execute {
+                    val textureManager = Minecraft.getInstance().textureManager
+                    var squareId: Identifier? = null
+                    var circularId: Identifier? = null
+                    var squareResources: TextureResources? = null
+                    var circularResources: TextureResources? = null
                     try {
                         val stillWanted = synchronized(coverCacheLock) { coverCache[cacheKey] == Loading }
                         if (!stillWanted) {
-                            normalized.close()
-                            circular.close()
                             return@execute
                         }
-                        val safeKey = cacheKey.hashCode().toUInt().toString(16)
-                        val squareId = Identifier.fromNamespaceAndPath("moemusic", "cover/$safeKey")
-                        val circularId = Identifier.fromNamespaceAndPath("moemusic", "cover/${safeKey}_record")
-                        Minecraft.getInstance().textureManager.register(
-                            squareId,
-                            DynamicTexture({ "moemusic:cover/$safeKey" }, normalized),
+                        val seq = coverTextureSequence.incrementAndGet()
+                        val nextSquareId = Identifier.fromNamespaceAndPath(MOD_ID, "cover/$seq")
+                        val nextCircularId = Identifier.fromNamespaceAndPath(MOD_ID, "cover/${seq}_record")
+                        squareResources = TextureResources.from2dImage({ "$MOD_ID:cover/$seq" }, normalized)
+                        circularResources = TextureResources.from2dImage({ "$MOD_ID:cover/${seq}_record" }, circular)
+                        textureManager.registerProvider(nextSquareId, ExternalTextureProvider(squareResources))
+                        squareId = nextSquareId
+                        textureManager.registerProvider(nextCircularId, ExternalTextureProvider(circularResources))
+                        circularId = nextCircularId
+                        val ready = Ready(
+                            CoverTextures(
+                                square = RegisteredTexture(nextSquareId, squareResources),
+                                circular = RegisteredTexture(nextCircularId, circularResources),
+                            )
                         )
-                        Minecraft.getInstance().textureManager.register(
-                            circularId,
-                            DynamicTexture({ "moemusic:cover/${safeKey}_record" }, circular),
-                        )
+                        // Ownership transferred to the cache entry; skip cleanup on success.
+                        squareId = null
+                        circularId = null
+                        squareResources = null
+                        circularResources = null
                         synchronized(coverCacheLock) {
-                            coverCache[cacheKey] = Ready(CoverTextures(square = squareId, circular = circularId))
+                            val previous = coverCache.put(cacheKey, ready)
+                            if (previous is Ready) {
+                                releaseTexture(previous.textures.square)
+                                releaseTexture(previous.textures.circular)
+                            }
                             evictCoverCacheLocked()
                         }
                     } catch (e: Exception) {
                         logger.warn("Failed to register cover textures for {}: {}", url, e.message)
-                        normalized.close()
-                        circular.close()
+                        squareId?.let { id -> runCatching { textureManager.release(id) } }
+                        circularId?.let { id -> runCatching { textureManager.release(id) } }
+                        runCatching { squareResources?.close() }
+                        runCatching { circularResources?.close() }
                         synchronized(coverCacheLock) {
                             coverCache[cacheKey] = Failed
                             evictCoverCacheLocked()
                         }
+                    } finally {
+                        normalized.close()
+                        circular.close()
                     }
                 }
             } catch (e: Exception) {
@@ -634,10 +667,13 @@ object NowPlayingHud {
         }
     }
 
-    private fun releaseTexture(id: Identifier) {
+    private fun releaseTexture(texture: RegisteredTexture) {
         Minecraft.getInstance().execute {
-            runCatching { Minecraft.getInstance().textureManager.release(id) }
-                .onFailure { logger.debug("Failed to release cover texture {}: {}", id, it.message) }
+            runCatching { Minecraft.getInstance().textureManager.release(texture.id) }
+                .onFailure { logger.debug("Failed to release cover texture {}: {}", texture.id, it.message) }
+            // ExternalTextureProvider does not close externally owned TextureResources on release.
+            runCatching { texture.resources.close() }
+                .onFailure { logger.debug("Failed to close cover texture resources {}: {}", texture.id, it.message) }
         }
     }
 
