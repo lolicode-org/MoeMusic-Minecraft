@@ -4,6 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       # Minecraft Mod Branches
+      branch_26_4:
+        description: 'Publish version/26.4'
+        type: boolean
+        required: false
+        default: true
       branch_26_3:
         description: 'Publish version/26.3'
         type: boolean
@@ -171,6 +176,7 @@ jobs:
           import json, os, sys
 
           branch_enabled = {
+              "26_4": "${{ inputs.branch_26_4 }}".lower() == "true",
               "26_3": "${{ inputs.branch_26_3 }}".lower() == "true",
               "26_2": "${{ inputs.branch_26_2 }}".lower() == "true",
               "26_1": "${{ inputs.branch_26_1 }}".lower() == "true",
@@ -188,6 +194,7 @@ jobs:
           }
 
           mod_configs = [
+              ("version/26.4", "26_4", "Minecraft 26.4", "25", ["fabric", "neoforge"]),
               ("version/26.3", "26_3", "Minecraft 26.3", "25", ["fabric", "neoforge"]),
               ("version/26.2", "26_2", "Minecraft 26.2", "25", ["fabric", "neoforge"]),
               ("version/26.1", "26_1", "Minecraft 26.1", "25", ["fabric", "neoforge"]),
