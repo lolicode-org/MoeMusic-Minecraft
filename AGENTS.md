@@ -4,7 +4,7 @@ This document serves as working guidance for AI agents and developers working on
 
 ## Project Baseline & Branch Strategy
 
-- **Multi-Version Maintenance**: The repository uses separate Git branches to target different Minecraft versions (this worktree is `version/26.3`). The default branch always points to the latest supported Minecraft version.
+- **Multi-Version Maintenance**: The repository uses separate Git branches to target different Minecraft versions (this worktree is `version/26.4`). The default branch always points to the latest supported Minecraft version.
 - **Java Target Split**: Loader-facing modules like `:platform-common`, `:fabric`, and `:neoforge` compile at the Java level required by the target Minecraft version (Java 25 for Minecraft 26.1+, Java 21 for 1.21.1, and Java 17 for 1.20.1/1.19/1.18.2). The Java 17 targets should still be compiled with JDK 21 because some toolchains will not work with older JDKs, but the bytecode target should be set to 17.
 - **Gradle Builds**: The platform build supports two dependency modes: local sibling composite build (`includeBuild("../shared")`) for development, and consuming published core artifacts from Maven repositories.
 
@@ -15,49 +15,42 @@ This document serves as working guidance for AI agents and developers working on
 - `:neoforge` (and `:forge` on older branches) owns NeoForge-only bootstrap, lifecycle wiring, permission bridge, and config-screen integration.
 - **Dependency Guard**: Keep loader-specific APIs and dependencies out of `:platform-common` unless the public API is truly loader-neutral.
 
-## Minecraft Platform Adaptation Guidelines (Minecraft 26.3)
-
-### Replace GLFW with SDL
-Mojang has replaced GLFW with SDL in 26.3. MoeMusic does not directly use any GLFW method, but worth keeping in mind.
-
-### Keyboard
-`InputConstants.Type.KEYSYM` -> `InputConstants.Type.KEYBOARD`. That's part of the SDL migration mentioned above.
-
-**Avoid** using literal number for keycode: they're different on GLFW and SDL. To reduce future maintenance cost, use InputConstants.KEY_xxx.
-
----
-Below are 26.2 concepts. Most still apply to 26.3. Check carefully if you notice any mismatch.
+## Minecraft Platform Adaptation Guidelines (Minecraft 26.4)
 
 ### Resource & Command Identifiers
-- Use `net.minecraft.resources.Identifier`.
-- Do not use `Identifier.of(...)`; use `Identifier.fromNamespaceAndPath(namespace, path)` or `Identifier.parse(...)`.
+- Use `net.minecraft.resources.Identifier` via `Identifier.fromNamespaceAndPath(namespace, path)` or `Identifier.parse(...)` (not `Identifier.of(...)`).
 
-### Permissions & Commands
-- Vanilla permission checks: use `permissions().hasPermission(Permission.HasCommandLevel(PermissionLevel.byId(level)))`. Do not use the deprecated `hasPermissions(int)` method.
-- Use `org.lolicode.moemusic.platform.text.McText` helpers instead of direct vanilla text component constructors, as the text API changes across versions.
-- For interactive command output, continue using `MutableComponent.withStyle { ... }` with click/hover events. Do not introduce new component code that depends on `ChatFormatting` internals; in 26.2 `ChatFormatting` is no longer the general component color/format representation.
+### Commands & Permissions
+- Minecraft 26.4 validates and serializes command trees through `CommandBox` (`SuggestionBox` / `ParseBox`). Raw Brigadier argument types, suggestion lambdas, and requirement lambdas still compile but crash when a world loads:
+  - Use Minecraft's serializable argument types (`StringArgument`, `IntegerArgument`, etc.) instead of Brigadier `StringArgumentType` / `IntegerArgumentType`.
+  - Wrap server-side suggestion providers with `SuggestionProviders.serverOnly(...)` (or register a `SerializableCustomSuggestion`); never pass raw lambdas to `.suggests(...)`.
+  - Never pass raw `Predicate<CommandSourceStack>` lambdas to `.requires(...)`. Route node requirements through `PermissionResolver.commandRequirement(...)` (backed by Fabric's `PermissionPredicates.custom(...)` on Fabric and omitted on NeoForge) and enforce `PermissionResolver.hasPermission(...)` inside every command execution handler so LuckPerms, singleplayer owners, and live config reloads work consistently across loaders.
+- Vanilla permission checks use `permissions().hasPermission(Permission.HasCommandLevel(PermissionLevel.byId(level)))`.
+- Use `org.lolicode.moemusic.platform.text.McText` helpers instead of direct vanilla text component constructors, and style interactive command output with `MutableComponent.withStyle { ... }`.
 
-### GUI Ownership
-- In 26.2 the current screen, overlays, toasts, and many HUD-facing methods live under `Minecraft.gui` / `Minecraft.gui.hud`, not directly on `Minecraft`.
-- Shared client UI should use `org.lolicode.moemusic.platform.client.ui.MinecraftGuiAccess` for screen reads and writes (`mc.screen`, `mc.setScreen(...)`). If code cannot use that helper, call `mc.gui.screen()` and `mc.gui.setScreen(...)` directly.
-- Do not call removed 26.1-era APIs such as `Minecraft.screen`, `Minecraft.setScreen(...)`, or `Minecraft.toastManager`.
-- Toasts use `minecraft.gui.toastManager()`. `SystemToast.multiline(...)` is gone in 26.2; use `SystemToast.add(...)` or `SystemToast.addOrUpdate(...)`. MoeMusic uses `addOrUpdate` for repeated runtime warnings/tips so they refresh instead of stacking.
-- If vanilla HUD messages/titles are needed, route them through `minecraft.gui.hud`. Player overlay messages can still use `player.sendOverlayMessage(...)`.
+### GUI Ownership & Notifications
+- Screen, overlay, toast, and HUD APIs live under `Minecraft.gui` / `Minecraft.gui.hud`.
+- Shared client UI should use `org.lolicode.moemusic.platform.client.ui.MinecraftGuiAccess` (`mc.screen`, `mc.setScreen(...)`, `mc.overlay`).
+- Toasts use `SystemToast.add(...)` / `SystemToast.addOrUpdate(...)` via `minecraft.gui.toastManager()`. Player overlay messages use `player.sendOverlayMessage(...)`.
 
 ### GUI & HUD Rendering
-- Minecraft 26.2 added the Vulkan backend path. GUI/HUD code in this mod must not use raw OpenGL, `RenderSystem` state pokes, or classes under `com.mojang.blaze3d.opengl`; keep rendering through Minecraft's GUI extraction/render pipeline.
-- Use `GuiGraphicsExtractor` for custom screens and HUD rendering. Text should be submitted with extractor helpers such as `text`, `centeredText`, and `textWithWordWrap`; do not add direct `Font.drawInBatch` usage, as the old font draw methods were removed.
-- For HUD transformation matrix operations, use `GuiGraphicsExtractor.pose()` which returns a `Matrix3x2fStack`. Use `pushMatrix()`, `translate()`, `rotate()`, `scale()`, and `popMatrix()`.
-- HUD element registration is loader-specific: Fabric uses `HudElementRegistry.attachElementBefore(...)`/`attachElementAfter(...)`, while NeoForge uses `RegisterGuiLayersEvent` (`registerBelowAll` for MoeMusic's now-playing HUD).
-- Custom screens should render through `extractRenderState(...)` and call `super.extractRenderState(...)` once. Do not manually duplicate background extraction.
+- Keep GUI/HUD rendering on Minecraft's `GuiGraphicsExtractor` pipeline; do not use raw OpenGL, `RenderSystem` state pokes, or classes under `com.mojang.blaze3d.opengl`.
+- `Renderable.extractRenderState(GuiGraphicsExtractor)`, `Screen.extractRenderState(GuiGraphicsExtractor)`, Fabric `HudElement.extractRenderState(GuiGraphicsExtractor)`, and NeoForge `HudLayer.render(GuiGraphicsExtractor)` take only `GuiGraphicsExtractor`. Read mouse coordinates and timing from `graphics.mouseX()`, `graphics.mouseY()`, `graphics.partialTicks()`, and `graphics.deltaTracker()`.
+- `GuiGraphicsExtractor` blit/draw methods take `GuiPipeline` constants (such as `GuiPipeline.TEXTURED`), not `RenderPipelines`.
+- Submit text via `GuiGraphicsExtractor` helpers (`text`, `centeredText`, `textWithWordWrap`). For HUD transforms, use `GuiGraphicsExtractor.pose()` (`Matrix3x2fStack`: `pushMatrix()`, `translate()`, `rotate()`, `scale()`, `popMatrix()`).
+- Custom screens should override `extractRenderState(GuiGraphicsExtractor)` and call `super.extractRenderState(context)` once without duplicating background extraction.
+- HUD registration is loader-specific: Fabric uses `HudElementRegistry.attachElementBefore(...)` / `attachElementAfter(...)`, while NeoForge uses `RegisterHudLayersEvent` (`registerBelowAll` for the now-playing HUD).
+- Custom Cloth Config entries extending `TooltipListEntry` override `extractRenderState(graphics, index, y, x, entryWidth, entryHeight, isHovered)` and `narrationPriority(NarrationTrigger)`.
 
 ### Dynamic Cover Art & Textures
-- GUI colors passed to the graphics extractor are packed ARGB integers. RGB-only literals (e.g., `0xFFFFFF`) will render fully transparent.
-- Use `DynamicTexture({ label }, image)` for runtime cover textures and draw them via `blit(RenderPipelines.GUI_TEXTURED, id, ...)`.
-- Register and release runtime cover textures on the Minecraft client thread (`Minecraft.execute { ... }`). Close `NativeImage`s yourself only when registration fails or when you created temporary intermediate images; registered `DynamicTexture`s own their image.
+- GUI colors passed to `GuiGraphicsExtractor` are packed ARGB integers; RGB-only literals render fully transparent.
+- Runtime textures use `TextureResources.from2dImage(...)`, registered via `TextureManager.registerProvider(id, ExternalTextureProvider(resources))` and drawn with `blit(GuiPipeline.TEXTURED, id, ...)`.
+- Register and release runtime cover textures on the Minecraft client thread (`Minecraft.execute { ... }`). Always close `NativeImage` immediately after `TextureResources.from2dImage(...)` uploads it to the GPU.
+- `ExternalTextureProvider.releaseTexture(...)` is intentionally a no-op so externally owned textures survive resource reloads. Always close `TextureResources` explicitly after `TextureManager.release(id)` on cache eviction or registration failure.
 
-### Keybindings
-- Keybinding categories use `KeyMapping.Category` values, not raw category strings. A category like `moemusic:general` translates `id.toLanguageKey("key.category")`, requiring `key.category.moemusic.general` in the translation file.
+### Input & Keybindings
+- Minecraft uses SDL for keyboard input: use `InputConstants.Type.KEYBOARD` and `InputConstants.KEY_*` constants rather than literal numeric keycodes.
+- Keybinding categories use `KeyMapping.Category` values (`id.toLanguageKey("key.category")` → `key.category.moemusic.general`). Fabric registers categories with `KeyMapping.Category.register(id)`, while NeoForge registers them via `RegisterKeyMappingsEvent.registerCategory(KeyMapping.Category(id))`.
 
 ## Networking Integration (Bad Packets)
 

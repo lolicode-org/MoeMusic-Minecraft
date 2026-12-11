@@ -73,9 +73,11 @@ MoeMusic consists of the platform-agnostic core library and the Minecraft mod in
 
 ## Supported Versions
 
-This repository uses Git branches to target different Minecraft versions, such as `version/26.2`. The default branch always points to the latest supported Minecraft version. When a new Minecraft version is released, the default branch will move with it. Repository documentation, including this file, should be read from the default branch.
+This repository uses Git branches to target different Minecraft versions, such as `version/26.4`. The default branch always points to the latest supported Minecraft version. When a new Minecraft version is released, the default branch will move with it. Repository documentation, including this file, should be read from the default branch.
 
 Currently supported versions:
+- 26.4
+- 26.3
 - 26.2
 - 26.1.x
 - 1.21.1
