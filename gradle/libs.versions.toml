@@ -9,7 +9,7 @@ moemusic-neoforge = "1.6.0+26.4"
 
 # Kotlin and build tooling.
 kotlin = "2.4.21"
-loom = "1.19.7"
+loom = "1.20.1"
 shadow = "9.6.1"
 neoforge-moddev = "2.0.150"
 mod-publish-plugin = "2.2.1"
