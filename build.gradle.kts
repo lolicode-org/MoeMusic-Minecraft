@@ -179,6 +179,9 @@ val buildFabricFullJar = tasks.register<ShadowJar>("buildFabricFullJar") {
         "natives/linux-aarch32/**",
         "natives/linux-arm/**",
         "natives/linux-armhf/**",
+        // Minecraft 26.1+ requires Java 25, which removed 32-bit x86 support (JEP 479, JEP 503).
+        "natives/linux-x86/**",
+        "natives/win-x86/**",
     )
 
     listOf(
@@ -249,6 +252,9 @@ val buildNeoForgeFullJar = tasks.register<ShadowJar>("buildNeoForgeFullJar") {
         "natives/linux-aarch32/**",
         "natives/linux-arm/**",
         "natives/linux-armhf/**",
+        // Minecraft 26.1+ requires Java 25, which removed 32-bit x86 support (JEP 479, JEP 503).
+        "natives/linux-x86/**",
+        "natives/win-x86/**",
     )
 
     listOf(
